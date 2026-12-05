@@ -14,7 +14,7 @@
 
 **Turn raw bank, wallet, and UPI statements into clear financial intelligence, anomaly audits, and human-approved savings plans.**
 
-[Live Demo](#-live-demo) · [Screenshots](#-application-screenshots) · [Key Features](#-key-features) · [How Agentic AI Works](#-how-agentic-ai-works) · [Architecture](#-architecture) · [Local Setup](#-local-installation-and-setup) · [Resume Summary](#-resume-project-description)
+[Live Demo](#-live-demo) · [Screenshots](#-application-screenshots) · [Key Features](#-key-features) · [How Agentic AI Works](#-how-agentic-ai-works) · [Architecture](#-architecture) · [Local Setup](#-local-installation-and-setup) · [Deployment](#-deployment-render) · [API Docs](#-api-documentation) · [Resume Summary](#-resume-project-description)
 
 </div>
 
@@ -36,7 +36,7 @@ Users upload their statements into an isolated, authenticated workspace where de
 | **Backend Health Endpoint** | https://whereismymoney-u83r.onrender.com/health | Returns API & Groq configuration status |
 | **Swagger / OpenAPI Docs** | https://whereismymoney-u83r.onrender.com/docs | Interactive FastAPI endpoint documentation |
 
-> **Note on Cold Starts:** Both services are hosted on Render free instances. After periods of inactivity, the first request may take **30–60 seconds** while the backend wakes up. For quick testing, create a fresh account and upload the anonymized sample CSV included at [`whereismymoney_ai/data/sample_transactions.csv`](whereismymoney_ai/data/sample_transactions.csv).
+> **Note on Cold Starts:** Both services are hosted on Render free instances. After periods of inactivity, the first request may take **30–60 seconds** while the backend wakes up. For quick testing, create a fresh account and upload the anonymized sample CSV included at [`data/sample_transactions.csv`](data/sample_transactions.csv).
 
 ---
 
@@ -140,17 +140,16 @@ flowchart LR
 ```text
 WhereIsMyMoney/
 ├── .gitignore
-├── README.md
-├── docs/
-│   └── screenshots/
-│       ├── dashboard.png
-│       ├── ai-investigator.png
-│       ├── subscriptions.png
-│       └── registration.png
 └── whereismymoney_ai/
     ├── .env.example
     ├── .gitignore
     ├── README.md
+    ├── docs/
+    │   └── screenshots/
+    │       ├── dashboard.png
+    │       ├── ai-investigator.png
+    │       ├── subscriptions.png
+    │       └── registration.png
     ├── requirements.txt
     ├── backend/
     │   ├── agent.py              # LangGraph StateGraph, Groq tool-calling, HITL & verification
@@ -248,7 +247,7 @@ WhereIsMyMoney/
 
 ## 🔐 Environment Variables
 
-Safe configuration templates are provided in [`whereismymoney_ai/.env.example`](whereismymoney_ai/.env.example) and [`whereismymoney_ai/frontend-react/.env.example`](whereismymoney_ai/frontend-react/.env.example).
+Safe configuration templates are provided in [`.env.example`](.env.example) and [`frontend-react/.env.example`](frontend-react/.env.example).
 
 ### Backend (`whereismymoney_ai/.env`)
 
@@ -271,6 +270,49 @@ Safe configuration templates are provided in [`whereismymoney_ai/.env.example`](
 | Variable | Purpose | Safe Example / Default |
 | :--- | :--- | :--- |
 | `VITE_API_URL` | FastAPI backend base URL baked into Vite at build time | `http://127.0.0.1:8000` |
+
+---
+
+## ☁️ Deployment (Render)
+
+WhereIsMyMoney AI is structured as two decoupled Render services from the `whereismymoney_ai/` application directory:
+
+1. **Backend Web Service (FastAPI + Uvicorn)**
+   - **Root Directory:** `whereismymoney_ai`
+   - **Build Command:** `pip install -r requirements.txt`
+   - **Start Command:** `uvicorn backend.main:app --host 0.0.0.0 --port $PORT`
+   - **Required Environment Variables:**
+     - `ENVIRONMENT=production`
+     - `JWT_SECRET_KEY=<strong-random-secret>`
+     - `CORS_ALLOWED_ORIGINS=https://whereismymoney-1.onrender.com` (exact deployed frontend origin)
+     - `COOKIE_SECURE=true` and `COOKIE_SAMESITE=none` (for cross-origin HTTPS refresh cookies)
+     - `GROQ_API_KEY=<optional-server-side-key>`
+
+2. **Frontend Static Site (React + Vite)**
+   - **Root Directory:** `whereismymoney_ai/frontend-react`
+   - **Build Command:** `npm install && npm run build`
+   - **Publish Directory:** `dist`
+   - **Build-Time Environment Variable:** `VITE_API_URL=https://whereismymoney-u83r.onrender.com`
+
+---
+
+## 🔌 API Documentation
+
+Interactive OpenAPI / Swagger UI is served at `/docs` locally (`http://127.0.0.1:8000/docs`) and in production ([Swagger Docs](https://whereismymoney-u83r.onrender.com/docs)).
+
+<details>
+<summary><strong>Click to expand REST endpoints</strong></summary>
+
+| Domain | Endpoints |
+| :--- | :--- |
+| **Root & Health** | `GET /`, `GET /health` |
+| **Authentication & Profile** | `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me`, `POST /auth/change-password`, `POST /auth/forgot-password`, `POST /auth/reset-password` |
+| **Transactions** | `POST /transactions/inspect`, `POST /transactions/upload`, `GET /transactions`, `PATCH /transactions/{tx_id}/category`, `GET /transactions/imports` |
+| **Analytics** | `GET /analysis`, `GET /analytics/overview`, `GET /analytics/spending`, `GET /analytics/recurring`, `GET /analytics/duplicates`, `GET /analytics/anomalies`, `GET /analytics/savings` |
+| **AI Agent** | `POST /agent/investigate`, `GET /agent/runs`, `GET /agent/runs/{run_id}`, `POST /agent/runs/{run_id}/approve` |
+| **Planning & Settings** | `GET/POST /budgets`, `DELETE /budgets/{budget_id}`, `GET/POST /reminders`, `PATCH/DELETE /reminders/{reminder_id}`, `GET/POST /goals`, `PATCH/DELETE /goals/{goal_id}`, `GET /actions`, `GET/PUT /settings` |
+
+</details>
 
 ---
 
