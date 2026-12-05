@@ -1,9 +1,44 @@
+# Secrets & environment files
+.env
+.env.*
+!.env.example
+!frontend-react/.env.example
+frontend-react/.env
+frontend-react/.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+secrets.*
+
+# SQLite databases & backups
+*.db
+*.db.*
+*.bak
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+*.db-journal
+
+# Personal financial statements & private uploads (allow only synthetic sample data)
+*.csv
+!data/sample_transactions.csv
+*.xlsx
+*.xls
+*.xlsm
+*.pdf
+uploads/
+statements/
+
+# Environments, dependencies, caches & build outputs
 .venv/
+venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
-.env
-*.db
 frontend-react/node_modules/
 frontend-react/dist/
-frontend-react/.env
+*.log
+.DS_Store
+Thumbs.db

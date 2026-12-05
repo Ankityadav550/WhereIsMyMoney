@@ -1,0 +1,43 @@
+# Secrets & environment files
+.env
+.env.*
+!.env.example
+!whereismymoney_ai/.env.example
+!whereismymoney_ai/frontend-react/.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets.*
+
+# SQLite databases & backups
+*.db
+*.db.*
+*.bak
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+*.db-journal
+
+# Personal financial statements & private uploads (allow only synthetic sample data)
+*.csv
+!whereismymoney_ai/data/sample_transactions.csv
+*.xlsx
+*.xls
+*.xlsm
+*.pdf
+uploads/
+statements/
+
+# Environments, dependencies, caches & build outputs
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+node_modules/
+dist/
+*.log
+.DS_Store
+Thumbs.db
