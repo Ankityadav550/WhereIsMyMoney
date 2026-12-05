@@ -14,7 +14,7 @@
 
 **Turn raw bank, wallet, and UPI statements into clear financial intelligence, anomaly audits, and human-approved savings plans.**
 
-[Live Demo](#-live-demo) · [Key Features](#-key-features) · [How Agentic AI Works](#-how-agentic-ai-works) · [Architecture](#-architecture) · [Local Setup](#-local-installation-and-setup) · [Resume Summary](#-resume-project-description)
+[Live Demo](#-live-demo) · [Screenshots](#-application-screenshots) · [Key Features](#-key-features) · [How Agentic AI Works](#-how-agentic-ai-works) · [Architecture](#-architecture) · [Local Setup](#-local-installation-and-setup) · [Resume Summary](#-resume-project-description)
 
 </div>
 
@@ -40,15 +40,37 @@ Users upload their statements into an isolated, authenticated workspace where de
 
 ---
 
-## 📸 Screenshots
+## 📸 Application Screenshots
 
-> *No screenshot image files are committed to this repository yet.*
->
-> To showcase the UI on GitHub later, capture screenshots of the running app and place them inside a `docs/screenshots/` folder (e.g., `overview.png`, `investigator.png`, `insights.png`, `agent-activity.png`), then embed them here:
-> - **Overview Dashboard** — KPI cards, cash-flow area & bar charts, category donut, financial health score
-> - **AI Financial Investigator** — natural-language goal input, tool trace, Markdown findings, human-in-the-loop approval panel
-> - **Spending Intelligence & Subscriptions** — month-over-month variance, Essential vs. Discretionary table, anomalies, duplicate review
-> - **Agent Activity** — persistent run history, tool execution timelines, SQLite verification status
+### 1. Financial Overview Dashboard
+
+![WhereIsMyMoney AI Financial Overview Dashboard](docs/screenshots/dashboard.png)
+
+Interactive KPI overview displaying total income (`₹1,54,850`), total expenses (`₹1,02,217`), net cash flow (`₹52,633`, `34%` savings rate), and a calculated Financial Health Score (`89 / 100`), alongside period filters, a monthly spending trajectory chart, and month-over-month income vs. expense comparisons.
+
+---
+
+### 2. AI Financial Investigator
+
+![WhereIsMyMoney AI Financial Investigator](docs/screenshots/ai-investigator.png)
+
+LangGraph-powered investigation workflow backed by Groq tool-calling (`compare_months`, `calculate_savings_opportunities`). The agent explains spending spikes, structures budget recommendations in clean Markdown, highlights key calculated findings, and executes user-approved budget actions with SQLite verification.
+
+---
+
+### 3. Recurring Payments & Subscription Intelligence
+
+![WhereIsMyMoney AI Subscriptions Tracker](docs/screenshots/subscriptions.png)
+
+Automated cadence detection that classifies recurring charges into subscriptions, recurring bills, and repeated P2P transfers with payment counts, confidence percentages, annual subscription cost projections (`₹61,056`), next expected billing dates, and one-click reminder creation.
+
+---
+
+### 4. Account Registration & Workspace Isolation
+
+![WhereIsMyMoney AI Account Registration](docs/screenshots/registration.png)
+
+User registration interface with isolated multi-user financial workspaces, password visibility toggle, confirmation matching, and real-time password strength validation across all five security rules.
 
 ---
 
@@ -119,6 +141,12 @@ flowchart LR
 WhereIsMyMoney/
 ├── .gitignore
 ├── README.md
+├── docs/
+│   └── screenshots/
+│       ├── dashboard.png
+│       ├── ai-investigator.png
+│       ├── subscriptions.png
+│       └── registration.png
 └── whereismymoney_ai/
     ├── .env.example
     ├── .gitignore
