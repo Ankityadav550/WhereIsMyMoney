@@ -3,6 +3,7 @@ import {
   changePassword as apiChangePassword,
   clearAuthTokens,
   forgotPassword as apiForgotPassword,
+  getEffectiveCsrfToken,
   loginUser,
   logoutUser,
   refreshSession,
@@ -29,10 +30,7 @@ export function AuthProvider({ children }) {
   }, [showToast]);
 
   useEffect(() => {
-    const hasCsrfCookie =
-      typeof document !== 'undefined' &&
-      document.cookie.split('; ').some((row) => row.startsWith('wimm_csrf_token='));
-    if (!hasCsrfCookie) {
+    if (!getEffectiveCsrfToken()) {
       setAuthLoading(false);
       return undefined;
     }

@@ -47,6 +47,17 @@ app = FastAPI(**_fastapi_kwargs)
 app.add_middleware(CORSMiddleware, **get_cors_middleware_options())
 
 
+@app.get("/")
+def root() -> dict[str, str | bool]:
+    return {
+        "service": "WhereIsMyMoney AI",
+        "status": "ok",
+        "groq_configured": config.has_groq_api_key(),
+        "health": "/health",
+        "docs": "/docs",
+    }
+
+
 @app.get("/health")
 def health() -> dict[str, str | bool]:
     return {"status": "ok", "groq_configured": config.has_groq_api_key()}

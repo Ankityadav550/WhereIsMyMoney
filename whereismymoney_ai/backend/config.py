@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import secrets
+from urllib.parse import urlparse
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -102,11 +103,26 @@ def get_max_upload_bytes() -> int:
     return mb * 1024 * 1024
 
 
+def _normalize_origin(raw_origin: str) -> str:
+    cleaned = (raw_origin or "").strip().strip('"').strip("'").rstrip("/")
+    if not cleaned:
+        return ""
+    parsed = urlparse(cleaned)
+    if parsed.scheme and parsed.netloc:
+        return f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
+    return cleaned
+
+
 def get_cors_origins() -> list[str]:
     load_dotenv(override=False)
     raw = (os.getenv("CORS_ALLOWED_ORIGINS") or os.getenv("FRONTEND_URL") or "").strip()
     if raw:
-        return [o.strip().rstrip("/") for o in raw.split(",") if o.strip()]
+        origins: list[str] = []
+        for item in raw.split(","):
+            norm = _normalize_origin(item)
+            if norm and norm not in origins:
+                origins.append(norm)
+        return origins
     if is_development():
         return [
             "http://localhost:5173",
@@ -119,6 +135,9 @@ def get_cors_origins() -> list[str]:
 
 def get_cors_origin_regex() -> str | None:
     load_dotenv(override=False)
+    explicit = (os.getenv("CORS_ORIGIN_REGEX") or "").strip()
+    if explicit:
+        return explicit
     return r"https?://(localhost|127\.0\.0\.1)(:\d+)?" if is_development() else None
 
 

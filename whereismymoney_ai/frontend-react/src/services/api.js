@@ -16,6 +16,8 @@ let _csrfToken = null;
 let _onSessionExpired = null;
 let _refreshPromise = null;
 
+const CSRF_STORAGE_KEY = 'wimm_csrf_token';
+
 function readCookie(name) {
   if (typeof document === 'undefined') return null;
   const match = document.cookie
@@ -24,22 +26,46 @@ function readCookie(name) {
   return match ? decodeURIComponent(match.split('=')[1]) : null;
 }
 
+function readStoredCsrf() {
+  if (typeof sessionStorage === 'undefined') return null;
+  try {
+    return sessionStorage.getItem(CSRF_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
 export function setAuthTokens({ accessToken = null, csrfToken = null } = {}) {
   _accessToken = accessToken;
   _csrfToken = csrfToken;
+  if (typeof sessionStorage !== 'undefined') {
+    try {
+      if (csrfToken) sessionStorage.setItem(CSRF_STORAGE_KEY, csrfToken);
+      else sessionStorage.removeItem(CSRF_STORAGE_KEY);
+    } catch {
+      // Ignore storage failures in restricted browsing modes
+    }
+  }
 }
 
 export function clearAuthTokens() {
   _accessToken = null;
   _csrfToken = null;
+  if (typeof sessionStorage !== 'undefined') {
+    try {
+      sessionStorage.removeItem(CSRF_STORAGE_KEY);
+    } catch {
+      // Ignore storage failures
+    }
+  }
 }
 
 export function setSessionExpiredHandler(fn) {
   _onSessionExpired = fn;
 }
 
-function getEffectiveCsrfToken() {
-  return _csrfToken || readCookie('wimm_csrf_token') || '';
+export function getEffectiveCsrfToken() {
+  return _csrfToken || readCookie(CSRF_STORAGE_KEY) || readStoredCsrf() || '';
 }
 
 apiClient.interceptors.request.use((config) => {
