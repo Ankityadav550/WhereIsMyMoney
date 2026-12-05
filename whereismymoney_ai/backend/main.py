@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend import config, database as db
-from backend.routers import agent, analytics, planning, transactions
+from backend.routers import agent, analytics, auth, planning, transactions
 
 logger = config.get_logger("whereismymoney.main")
 
@@ -50,6 +50,7 @@ def health() -> dict[str, str | bool]:
     return {"status": "ok", "groq_configured": config.has_groq_api_key()}
 
 
+app.include_router(auth.router)
 app.include_router(transactions.router)
 app.include_router(analytics.router)
 app.include_router(agent.router)

@@ -61,6 +61,21 @@ def _build_xlsx(sheets, merge_first_sheet_banner=False):
     return buf.getvalue()
 
 
+def _auth_headers(client: TestClient, email: str = "tester@example.com") -> tuple[dict[str, str], int]:
+    resp = client.post(
+        "/auth/register",
+        json={
+            "full_name": "Test User",
+            "email": email,
+            "password": "StrongPass@123",
+            "confirm_password": "StrongPass@123",
+        },
+    )
+    assert resp.status_code == 201
+    data = resp.json()
+    return {"Authorization": f"Bearer {data['access_token']}"}, int(data["user"]["id"])
+
+
 def test_csv_negative_and_positive_amounts(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "csv.db"))
     db.init_db()
@@ -70,13 +85,14 @@ def test_csv_negative_and_positive_amounts(tmp_path, monkeypatch):
         "03-01-2025,Monthly Salary,45000\n"
     ).encode("utf-8")
     client = TestClient(app)
-    resp = client.post("/transactions/upload", files={"file": ("stmt.csv", csv_bytes, "text/csv")})
+    headers, uid = _auth_headers(client, "csvuser@example.com")
+    resp = client.post("/transactions/upload", files={"file": ("stmt.csv", csv_bytes, "text/csv")}, headers=headers)
     assert resp.status_code == 200
     body = resp.json()
     assert body["count"] == 2
     assert body["total_expense"] == 450.5
     assert body["total_income"] == 45000.0
-    txns = db.get_transactions()
+    txns = db.get_transactions(uid)
     assert len(txns) == 2
     by_desc = {t["description"]: t for t in txns}
     assert by_desc["Swiggy Food Order"]["date"] == "2025-01-02"
@@ -229,7 +245,8 @@ def test_unrecognized_columns_error_and_manual_mapping_fallback(tmp_path, monkey
         ]
     })
     client = TestClient(app)
-    fail_resp = client.post("/transactions/upload", files={"file": ("custom.xlsx", xlsx, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")})
+    headers, _ = _auth_headers(client, "manual@example.com")
+    fail_resp = client.post("/transactions/upload", files={"file": ("custom.xlsx", xlsx, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}, headers=headers)
     assert fail_resp.status_code == 400
     err = fail_resp.json()
     assert "Could not identify required field(s)" in err["detail"]
@@ -240,6 +257,7 @@ def test_unrecognized_columns_error_and_manual_mapping_fallback(tmp_path, monkey
         "/transactions/upload",
         files={"file": ("custom.xlsx", xlsx, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
         data={"mapping": json.dumps(mapping)},
+        headers=headers,
     )
     assert ok_resp.status_code == 200
     assert ok_resp.json()["count"] == 2
@@ -265,12 +283,13 @@ def test_end_to_end_paytm_excel_sqlite_and_agent(tmp_path, monkeypatch):
         ],
     })
     client = TestClient(app)
-    up = client.post("/transactions/upload", files={"file": ("paytm.xlsx", xlsx, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")})
+    headers, uid = _auth_headers(client, "e2e@example.com")
+    up = client.post("/transactions/upload", files={"file": ("paytm.xlsx", xlsx, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}, headers=headers)
     assert up.status_code == 200
     assert up.json()["count"] == 5
-    assert len(db.get_transactions()) == 5
+    assert len(db.get_transactions(uid)) == 5
 
-    inv = client.post("/agent/investigate", json={"goal": "Help me save", "monthly_savings_goal": 1000})
+    inv = client.post("/agent/investigate", json={"goal": "Help me save", "monthly_savings_goal": 1000}, headers=headers)
     assert inv.status_code == 200
     res = inv.json()
     assert res["verification"]["success"] is True
@@ -309,8 +328,9 @@ def test_upload_pdf_endpoint(tmp_path, monkeypatch):
         "2025-01-02 Swiggy Food Order 420 debit",
     ])
     client = TestClient(app)
-    resp = client.post("/transactions/upload", files={"file": ("statement.pdf", pdf_bytes, "application/pdf")})
+    headers, _ = _auth_headers(client, "pdf@example.com")
+    resp = client.post("/transactions/upload", files={"file": ("statement.pdf", pdf_bytes, "application/pdf")}, headers=headers)
     assert resp.status_code == 200
     assert resp.json()["count"] == 2
-    txns = client.get("/transactions").json()
+    txns = client.get("/transactions", headers=headers).json()
     assert len(txns) == 2

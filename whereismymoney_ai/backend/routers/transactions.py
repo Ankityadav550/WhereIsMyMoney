@@ -3,10 +3,11 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 
 from backend import config, database as db
+from backend.deps import get_current_user
 from backend.ingestion import (
     StatementFormatError,
     inspect_statement_file,
@@ -23,7 +24,9 @@ router = APIRouter(tags=["Transactions"])
 async def inspect_upload(
     file: UploadFile = File(...),
     sheet_name: str | None = Form(None),
+    current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
+    _ = current_user
     try:
         raw = await file.read()
         return inspect_statement_file(raw, file.filename or "", sheet_name=sheet_name or None)
@@ -37,7 +40,9 @@ async def upload(
     mapping: str | None = Form(None),
     sheet_name: str | None = Form(None),
     mode: str | None = Form(None),
+    current_user: dict[str, Any] = Depends(get_current_user),
 ) -> Any:
+    uid = int(current_user["id"])
     try:
         raw = await file.read()
         parsed_mapping = json.loads(mapping) if mapping else None
@@ -52,14 +57,15 @@ async def upload(
             selected_sheet=selected_sheet,
         )
 
-        import_mode = (mode or db.get_settings().get("import_mode") or "replace").lower()
+        import_mode = (mode or db.get_settings(uid).get("import_mode") or "replace").lower()
         duplicate_skipped = 0
         if import_mode == "append":
-            inserted_count, duplicate_skipped = db.append_transactions(result["transactions"])
+            inserted_count, duplicate_skipped = db.append_transactions(result["transactions"], uid)
         else:
-            inserted_count = db.replace_transactions(result["transactions"])
+            inserted_count = db.replace_transactions(result["transactions"], uid)
 
         db.record_import_history(
+            user_id=uid,
             filename=file.filename or "statement",
             detected_format=result["detected_format"],
             sheet_name=result["sheet_name"],
@@ -72,9 +78,11 @@ async def upload(
         db.add_action(
             "import",
             f"Imported {inserted_count} transaction(s) from {file.filename or 'statement'} ({result['detected_format']})",
+            user_id=uid,
         )
         logger.info(
-            "Imported %s transactions (skipped=%s, dup_skipped=%s) from %s",
+            "User %s imported %s transactions (skipped=%s, dup_skipped=%s) from %s",
+            uid,
             inserted_count,
             result["skipped_rows"],
             duplicate_skipped,
@@ -111,22 +119,26 @@ async def upload(
             },
         )
     except Exception as exc:
-        logger.warning("Statement upload failed: %s", exc)
+        logger.warning("Statement upload failed for user %s: %s", uid, exc)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/transactions")
-def transactions() -> list[dict[str, Any]]:
-    return db.get_transactions()
+def transactions(current_user: dict[str, Any] = Depends(get_current_user)) -> list[dict[str, Any]]:
+    return db.get_transactions(int(current_user["id"]))
 
 
 @router.patch("/transactions/{tx_id}/category")
-def patch_transaction_category(tx_id: int, req: TransactionCategoryUpdate) -> dict[str, Any]:
-    if not db.update_transaction_category(tx_id, req.category):
+def patch_transaction_category(
+    tx_id: int,
+    req: TransactionCategoryUpdate,
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    if not db.update_transaction_category(tx_id, req.category, int(current_user["id"])):
         raise HTTPException(status_code=404, detail=f"Transaction #{tx_id} not found.")
     return {"id": tx_id, "category": req.category, "status": "updated"}
 
 
 @router.get("/transactions/imports")
-def import_history() -> list[dict[str, Any]]:
-    return db.get_table("import_history")
+def import_history(current_user: dict[str, Any] = Depends(get_current_user)) -> list[dict[str, Any]]:
+    return db.get_table("import_history", int(current_user["id"]))

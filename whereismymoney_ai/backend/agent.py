@@ -13,13 +13,16 @@ from backend.tools import (
     TOOL_REGISTRY,
     groq_tool_schemas,
     reset_transaction_context,
+    reset_user_context,
     set_transaction_context,
+    set_user_context,
 )
 
 logger = config.get_logger("whereismymoney.agent")
 
 
 class AgentState(TypedDict, total=False):
+    user_id: int
     goal: str
     savings_goal: float
     auto_execute: bool
@@ -312,9 +315,10 @@ def _run_selected_tools_node(state: AgentState) -> dict[str, Any]:
                 }
             )
 
-    # Full report metrics for dashboard cards & legacy compatibility, grounded in actual transactions
-    budgets = db.get_table("budgets")
-    settings = db.get_settings()
+    # Full report metrics for dashboard cards & legacy compatibility, grounded in actual user transactions
+    uid = int(state["user_id"])
+    budgets = db.get_table("budgets", uid)
+    settings = db.get_settings(uid)
     full_report = intel.investigate(
         rows,
         savings_goal=savings_goal,
@@ -637,13 +641,16 @@ def run_agent(
     savings_goal: float,
     transactions: list[dict[str, Any]],
     *,
+    user_id: int,
     auto_execute: bool = True,
 ) -> dict[str, Any]:
     """Execute the LangGraph tool-calling financial investigation workflow."""
-    token = set_transaction_context(transactions)
+    tx_token = set_transaction_context(transactions)
+    user_token = set_user_context(user_id)
     try:
         out = _COMPILED_GRAPH.invoke(
             {
+                "user_id": user_id,
                 "goal": goal,
                 "savings_goal": savings_goal,
                 "auto_execute": auto_execute,
@@ -652,7 +659,8 @@ def run_agent(
             }
         )
     finally:
-        reset_transaction_context(token)
+        reset_user_context(user_token)
+        reset_transaction_context(tx_token)
 
     status = out.get("status", "completed" if auto_execute else "awaiting_approval")
     verification = out.get("verification") or (
@@ -662,6 +670,7 @@ def run_agent(
     )
 
     run_id = db.create_agent_run(
+        user_id=user_id,
         goal=goal,
         monthly_savings_goal=out.get("savings_goal", savings_goal),
         mode=out.get("mode", "deterministic"),
@@ -699,11 +708,12 @@ def run_agent(
 def approve_agent_run(
     run_id: int,
     *,
+    user_id: int,
     decisions: list[dict[str, Any]] | None = None,
     approve_all: bool = False,
 ) -> dict[str, Any]:
     """Execute user-approved planned actions for a paused investigation run and verify in SQLite."""
-    run = db.get_agent_run(run_id)
+    run = db.get_agent_run(run_id, user_id)
     if not run:
         raise ValueError(f"Agent run #{run_id} was not found.")
     if run["status"] == "completed":
@@ -734,23 +744,30 @@ def approve_agent_run(
         }
         db.update_agent_run(
             run_id,
+            user_id,
             status="declined",
             approved_actions=[],
             executed_actions=[],
             verification=verification,
         )
-        return db.get_agent_run(run_id) or {}
+        return db.get_agent_run(run_id, user_id) or {}
 
-    executed, verification, exec_errors = _execute_actions_list(approved)
+    user_token = set_user_context(user_id)
+    try:
+        executed, verification, exec_errors = _execute_actions_list(approved)
+    finally:
+        reset_user_context(user_token)
+
     errors = list(run.get("errors") or []) + exec_errors
     status = "completed" if verification.get("success") else "failed"
 
     db.update_agent_run(
         run_id,
+        user_id,
         status=status,
         approved_actions=approved,
         executed_actions=executed,
         verification=verification,
         errors=errors,
     )
-    return db.get_agent_run(run_id) or {}
+    return db.get_agent_run(run_id, user_id) or {}

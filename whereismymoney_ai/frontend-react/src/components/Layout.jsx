@@ -13,8 +13,11 @@ import {
   Menu,
   X,
   Sparkles,
+  UserCircle2,
+  LogOut,
 } from 'lucide-react';
 import { getHealth } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { SidebarUploader } from './SidebarUploader';
 
 const NAV_GROUPS = [
@@ -40,6 +43,7 @@ const NAV_GROUPS = [
       { to: '/goals', label: 'Savings Goals', icon: PiggyBank },
       { to: '/agent-activity', label: 'Agent Activity', icon: Activity },
       { to: '/settings', label: 'Settings', icon: Settings },
+      { to: '/profile', label: 'Profile', icon: UserCircle2 },
     ],
   },
 ];
@@ -47,6 +51,7 @@ const NAV_GROUPS = [
 const ALL_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
 
 export function Layout({ refreshTick, onDataChanged }) {
+  const { user, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [health, setHealth] = useState({ status: 'checking', groq_configured: false });
   const location = useLocation();
@@ -148,6 +153,29 @@ export function Layout({ refreshTick, onDataChanged }) {
 
       <div className="mt-6 border-t border-border pt-4">
         <SidebarUploader onImported={onDataChanged} />
+      </div>
+
+      <div className="mt-5 border-t border-border pt-4">
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-canvas/80 p-2.5">
+          <NavLink to="/profile" className="flex min-w-0 flex-1 items-center gap-2.5">
+            <UserCircle2 className="h-7 w-7 shrink-0 text-blue-400" />
+            <div className="min-w-0">
+              <p className="truncate text-xs font-semibold text-white">
+                {user?.full_name || 'User'}
+              </p>
+              <p className="truncate text-[11px] text-slate-400">{user?.email || ''}</p>
+            </div>
+          </NavLink>
+          <button
+            type="button"
+            onClick={logout}
+            title="Sign out"
+            aria-label="Sign out"
+            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-500/15 hover:text-rose-300"
+          >
+            <LogOut className="h-4 w-4" />
+          </button>
+        </div>
       </div>
     </div>
   );

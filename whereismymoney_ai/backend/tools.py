@@ -9,6 +9,7 @@ from backend import database as db
 from backend import intelligence as intel
 
 _TX_CONTEXT: ContextVar[list[dict[str, Any]] | None] = ContextVar("tx_context", default=None)
+_USER_CONTEXT: ContextVar[int | None] = ContextVar("user_context", default=None)
 
 
 def set_transaction_context(rows: list[dict[str, Any]] | None) -> Any:
@@ -21,11 +22,28 @@ def reset_transaction_context(token: Any) -> None:
     _TX_CONTEXT.reset(token)
 
 
+def set_user_context(user_id: int | None) -> Any:
+    """Bind the authenticated user_id for the current agent invocation."""
+    return _USER_CONTEXT.set(user_id)
+
+
+def reset_user_context(token: Any) -> None:
+    """Restore previous user context."""
+    _USER_CONTEXT.reset(token)
+
+
+def _require_user_id() -> int:
+    uid = _USER_CONTEXT.get()
+    if uid is None:
+        raise RuntimeError("Authenticated user context is required for tool execution.")
+    return int(uid)
+
+
 def _active_transactions() -> list[dict[str, Any]]:
     ctx_rows = _TX_CONTEXT.get()
     if ctx_rows is not None:
         return ctx_rows
-    return db.get_transactions()
+    return db.get_transactions(_require_user_id())
 
 
 @tool
@@ -43,7 +61,7 @@ def compare_months(month_a: str | None = None, month_b: str | None = None) -> di
 @tool
 def analyze_category_spending() -> dict[str, Any]:
     """Break down expenses by category, Essential vs Discretionary classification, share %, and MoM change."""
-    settings = db.get_settings()
+    settings = db.get_settings(_require_user_id())
     cats = intel.analyze_category_spending(
         _active_transactions(), essential_categories=settings.get("essential_categories")
     )
@@ -74,8 +92,9 @@ def identify_recurring_payments() -> dict[str, Any]:
 @tool
 def calculate_savings_opportunities(savings_goal: float = 2000.0) -> dict[str, Any]:
     """Calculate realistic savings targets based on income, spending trends, category types, and existing budgets."""
-    settings = db.get_settings()
-    budgets = db.get_table("budgets")
+    uid = _require_user_id()
+    settings = db.get_settings(uid)
+    budgets = db.get_table("budgets", uid)
     return intel.calculate_savings_opportunities(
         _active_transactions(),
         savings_goal=savings_goal,
@@ -87,9 +106,12 @@ def calculate_savings_opportunities(savings_goal: float = 2000.0) -> dict[str, A
 @tool
 def create_budget(category: str, monthly_limit: float) -> dict[str, Any]:
     """Create or update a category monthly budget limit in SQLite and record an audit action."""
+    uid = _require_user_id()
     limit_val = max(1.0, round(float(monthly_limit), 2))
-    budget_id = db.create_budget(category, limit_val)
-    action_id = db.add_action("budget", f"Saved monthly budget of ₹{limit_val:,.2f} for {category}")
+    budget_id = db.create_budget(category, limit_val, uid)
+    action_id = db.add_action(
+        "budget", f"Saved monthly budget of ₹{limit_val:,.2f} for {category}", user_id=uid
+    )
     return {
         "type": "budget",
         "id": budget_id,
@@ -103,8 +125,9 @@ def create_budget(category: str, monthly_limit: float) -> dict[str, Any]:
 @tool
 def create_reminder(title: str, due_date: str, note: str = "") -> dict[str, Any]:
     """Create a financial review reminder in SQLite and record an audit action."""
-    reminder_id = db.create_reminder(title, due_date, note)
-    action_id = db.add_action("reminder", title)
+    uid = _require_user_id()
+    reminder_id = db.create_reminder(title, due_date, note, user_id=uid)
+    action_id = db.add_action("reminder", title, user_id=uid)
     return {
         "type": "reminder",
         "id": reminder_id,
@@ -117,9 +140,10 @@ def create_reminder(title: str, due_date: str, note: str = "") -> dict[str, Any]
 
 @tool
 def verify_saved_action(action_type: str, record_id: int) -> dict[str, Any]:
-    """Verify by querying SQLite that a saved budget or reminder record actually exists."""
+    """Verify by querying SQLite that a saved budget or reminder record actually exists for the current user."""
+    uid = _require_user_id()
     table = "budgets" if action_type == "budget" else "reminders"
-    record = db.verify_record_exists(table, int(record_id))
+    record = db.verify_record_exists(table, int(record_id), uid)
     return {
         "verified": record is not None,
         "action_type": action_type,

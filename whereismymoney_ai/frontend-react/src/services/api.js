@@ -6,10 +6,130 @@ export const API_BASE_URL =
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
   timeout: 60000,
+  withCredentials: true,
 });
+
+let _accessToken = null;
+let _csrfToken = null;
+let _onSessionExpired = null;
+let _refreshPromise = null;
+
+function readCookie(name) {
+  if (typeof document === 'undefined') return null;
+  const match = document.cookie
+    .split('; ')
+    .find((row) => row.startsWith(`${name}=`));
+  return match ? decodeURIComponent(match.split('=')[1]) : null;
+}
+
+export function setAuthTokens({ accessToken = null, csrfToken = null } = {}) {
+  _accessToken = accessToken;
+  _csrfToken = csrfToken;
+}
+
+export function clearAuthTokens() {
+  _accessToken = null;
+  _csrfToken = null;
+}
+
+export function setSessionExpiredHandler(fn) {
+  _onSessionExpired = fn;
+}
+
+function getEffectiveCsrfToken() {
+  return _csrfToken || readCookie('wimm_csrf_token') || '';
+}
+
+apiClient.interceptors.request.use((config) => {
+  if (_accessToken) {
+    config.headers = config.headers || {};
+    config.headers.Authorization = `Bearer ${_accessToken}`;
+  }
+  const url = config.url || '';
+  if (url.includes('/auth/refresh') || url.includes('/auth/logout')) {
+    const csrf = getEffectiveCsrfToken();
+    if (csrf) {
+      config.headers = config.headers || {};
+      config.headers['X-CSRF-Token'] = csrf;
+    }
+  }
+  return config;
+});
+
+async function performTokenRefresh() {
+  if (!_refreshPromise) {
+    _refreshPromise = apiClient
+      .post('/auth/refresh')
+      .then((res) => {
+        const data = res.data;
+        setAuthTokens({
+          accessToken: data.access_token,
+          csrfToken: data.csrf_token,
+        });
+        return data;
+      })
+      .finally(() => {
+        _refreshPromise = null;
+      });
+  }
+  return _refreshPromise;
+}
+
+apiClient.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    const original = error?.config;
+    const status = error?.response?.status;
+    const url = original?.url || '';
+
+    const isAuthRoute =
+      url.includes('/auth/login') ||
+      url.includes('/auth/register') ||
+      url.includes('/auth/refresh') ||
+      url.includes('/auth/forgot-password') ||
+      url.includes('/auth/reset-password');
+
+    if (status === 401 && original && !original._retry && !isAuthRoute) {
+      original._retry = true;
+      try {
+        const refreshed = await performTokenRefresh();
+        original.headers = original.headers || {};
+        original.headers.Authorization = `Bearer ${refreshed.access_token}`;
+        return apiClient(original);
+      } catch (refreshErr) {
+        clearAuthTokens();
+        if (_onSessionExpired) _onSessionExpired();
+        return Promise.reject(refreshErr);
+      }
+    }
+    return Promise.reject(error);
+  }
+);
 
 // System & Health
 export const getHealth = async () => (await apiClient.get('/health')).data;
+
+// Authentication & Profile
+export const registerUser = async (payload) =>
+  (await apiClient.post('/auth/register', payload)).data;
+
+export const loginUser = async (payload) =>
+  (await apiClient.post('/auth/login', payload)).data;
+
+export const refreshSession = async () => performTokenRefresh();
+
+export const logoutUser = async () => (await apiClient.post('/auth/logout')).data;
+
+export const getProfile = async () => (await apiClient.get('/auth/me')).data;
+
+export const changePassword = async (payload) =>
+  (await apiClient.post('/auth/change-password', payload)).data;
+
+export const forgotPassword = async (payload) =>
+  (await apiClient.post('/auth/forgot-password', payload)).data;
+
+export const resetPassword = async (payload) =>
+  (await apiClient.post('/auth/reset-password', payload)).data;
 
 // Transactions & Statement Import
 export const getTransactions = async () => (await apiClient.get('/transactions')).data;

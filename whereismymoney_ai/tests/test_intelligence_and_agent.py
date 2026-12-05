@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from backend import agent, database as db, intelligence as intel
+from backend import agent, database as db, intelligence as intel, security
 from backend.main import app
 
 
@@ -105,34 +105,37 @@ def test_agent_human_in_the_loop_approval_and_verification(tmp_path, monkeypatch
     monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "hitl.db"))
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     db.init_db()
+    user = db.create_user("HITL Tester", "hitl@example.com", security.hash_password("StrongPass@123"))
+    uid = user["id"]
     rows = _sample_multi_month_rows()
-    db.replace_transactions(rows)
+    db.replace_transactions(rows, uid)
 
     paused = agent.run_agent(
         "Investigate why my spending increased this month and help me save ₹3,000.",
         3000.0,
         rows,
+        user_id=uid,
         auto_execute=False,
     )
     assert paused["status"] == "awaiting_approval"
     assert len(paused["planned_actions"]) >= 1
     assert paused["execution"] == []
-    assert db.get_table("budgets") == []
+    assert db.get_table("budgets", uid) == []
 
     # Approve first planned action (budget) with custom override amount
     first_act = paused["planned_actions"][0]
     decisions = [{"action_index": first_act["action_index"], "approved": True, "override_amount": 4500.0}]
-    completed = agent.approve_agent_run(paused["run_id"], decisions=decisions)
+    completed = agent.approve_agent_run(paused["run_id"], user_id=uid, decisions=decisions)
     assert completed["status"] == "completed"
     assert completed["verification"]["success"] is True
     assert completed["verification"]["verified_count"] == 1
 
-    saved_budgets = db.get_table("budgets")
+    saved_budgets = db.get_table("budgets", uid)
     if first_act["type"] == "budget":
         assert len(saved_budgets) == 1
         assert saved_budgets[0]["monthly_limit"] == 4500.0
 
-    persisted_run = db.get_agent_run(paused["run_id"])
+    persisted_run = db.get_agent_run(paused["run_id"], uid)
     assert persisted_run is not None
     assert persisted_run["status"] == "completed"
     assert len(persisted_run["tool_trace"]) >= 3
@@ -151,10 +154,23 @@ def test_append_mode_duplicate_import_prevention_and_goals_api(tmp_path, monkeyp
     ).encode("utf-8")
 
     client = TestClient(app)
+    reg = client.post(
+        "/auth/register",
+        json={
+            "full_name": "Goals Tester",
+            "email": "goals@example.com",
+            "password": "StrongPass@123",
+            "confirm_password": "StrongPass@123",
+        },
+    )
+    assert reg.status_code == 201
+    headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
     r1 = client.post(
         "/transactions/upload",
         files={"file": ("jan.csv", csv_bytes, "text/csv")},
         data={"mode": "replace"},
+        headers=headers,
     )
     assert r1.status_code == 200
     assert r1.json()["imported_count"] == 5
@@ -164,24 +180,29 @@ def test_append_mode_duplicate_import_prevention_and_goals_api(tmp_path, monkeyp
         "/transactions/upload",
         files={"file": ("jan.csv", csv_bytes, "text/csv")},
         data={"mode": "append"},
+        headers=headers,
     )
     assert r2.status_code == 200
     assert r2.json()["imported_count"] == 0
     assert r2.json()["duplicate_skipped"] == 5
-    assert len(client.get("/transactions").json()) == 5
+    assert len(client.get("/transactions", headers=headers).json()) == 5
 
     # Overview, Goals, Budgets, Settings endpoints
-    ov = client.get("/analytics/overview", params={"period": "this_month"})
+    ov = client.get("/analytics/overview", params={"period": "this_month"}, headers=headers)
     assert ov.status_code == 200
     assert ov.json()["transaction_count"] == 5
 
-    g = client.post("/goals", json={"name": "Emergency Fund", "target_amount": 30000, "current_saved": 5000, "monthly_target": 3000})
+    g = client.post(
+        "/goals",
+        json={"name": "Emergency Fund", "target_amount": 30000, "current_saved": 5000, "monthly_target": 3000},
+        headers=headers,
+    )
     assert g.status_code == 200
     gid = g.json()["id"]
-    assert client.patch(f"/goals/{gid}", json={"current_saved": 10000}).status_code == 200
-    goals = client.get("/goals").json()
+    assert client.patch(f"/goals/{gid}", json={"current_saved": 10000}, headers=headers).status_code == 200
+    goals = client.get("/goals", headers=headers).json()
     assert goals[0]["current_saved"] == 10000.0
-    assert client.delete(f"/goals/{gid}").status_code == 200
+    assert client.delete(f"/goals/{gid}", headers=headers).status_code == 200
 
-    assert client.put("/settings", json={"default_savings_goal": 4000}).status_code == 200
-    assert client.get("/settings").json()["default_savings_goal"] == 4000.0
+    assert client.put("/settings", json={"default_savings_goal": 4000}, headers=headers).status_code == 200
+    assert client.get("/settings", headers=headers).json()["default_savings_goal"] == 4000.0
