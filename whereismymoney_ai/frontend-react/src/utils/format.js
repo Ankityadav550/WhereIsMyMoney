@@ -1,3 +1,5 @@
+import { API_BASE_URL } from '../services/api';
+
 export function formatInr(value, decimals = 0) {
   const num = Number(value || 0);
   if (Number.isNaN(num)) return '₹0';
@@ -42,9 +44,18 @@ export function extractApiError(error) {
     return { message, payload };
   }
   if (error?.code === 'ERR_NETWORK') {
+    if (import.meta.env.DEV) {
+      return {
+        message: `Cannot reach FastAPI backend at ${
+          API_BASE_URL || 'http://127.0.0.1:8000'
+        }. Ensure uvicorn is running.`,
+        payload: null,
+      };
+    }
     return {
-      message:
-        'Cannot reach FastAPI backend. Ensure uvicorn is running on http://127.0.0.1:8000.',
+      message: API_BASE_URL
+        ? `Cannot reach backend server (${API_BASE_URL}). If the service is waking up, retry in a few seconds or verify CORS_ALLOWED_ORIGINS.`
+        : 'Backend API URL is not configured. Set VITE_API_URL during the frontend build and redeploy.',
       payload: null,
     };
   }

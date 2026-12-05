@@ -50,6 +50,7 @@ def _issue_session_cookies_and_tokens(
     )
 
     secure_cookie = config.is_cookie_secure()
+    samesite_cookie = config.get_cookie_samesite()
     max_age = refresh_days * 24 * 60 * 60
 
     response.set_cookie(
@@ -57,7 +58,7 @@ def _issue_session_cookies_and_tokens(
         value=raw_refresh,
         httponly=True,
         secure=secure_cookie,
-        samesite="lax",
+        samesite=samesite_cookie,
         path="/auth",
         max_age=max_age,
     )
@@ -66,7 +67,7 @@ def _issue_session_cookies_and_tokens(
         value=csrf_token,
         httponly=False,
         secure=secure_cookie,
-        samesite="lax",
+        samesite=samesite_cookie,
         path="/",
         max_age=max_age,
     )
@@ -93,8 +94,20 @@ def _enforce_auth_limit(request: Request, action: str, max_requests: int, window
 
 
 def _clear_auth_cookies(response: Response) -> None:
-    response.delete_cookie(key=REFRESH_COOKIE_NAME, path="/auth")
-    response.delete_cookie(key=CSRF_COOKIE_NAME, path="/")
+    secure_cookie = config.is_cookie_secure()
+    samesite_cookie = config.get_cookie_samesite()
+    response.delete_cookie(
+        key=REFRESH_COOKIE_NAME,
+        path="/auth",
+        secure=secure_cookie,
+        samesite=samesite_cookie,
+    )
+    response.delete_cookie(
+        key=CSRF_COOKIE_NAME,
+        path="/",
+        secure=secure_cookie,
+        samesite=samesite_cookie,
+    )
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)

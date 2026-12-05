@@ -1,10 +1,12 @@
 import axios from 'axios';
 
-export const API_BASE_URL =
-  (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
+const ENV_API_URL = (import.meta.env.VITE_API_URL || '').trim();
+export const API_BASE_URL = (
+  ENV_API_URL || (import.meta.env.DEV ? 'http://127.0.0.1:8000' : '')
+).replace(/\/+$/, '');
 
 export const apiClient = axios.create({
-  baseURL: API_BASE_URL,
+  baseURL: API_BASE_URL || undefined,
   timeout: 60000,
   withCredentials: true,
 });

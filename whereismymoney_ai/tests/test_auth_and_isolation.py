@@ -345,6 +345,15 @@ def test_production_demo_password_and_cors_restrictions(tmp_path, monkeypatch):
     assert cors_opts["allow_origins"] == ["https://app.whereismymoney.example"]
     assert "allow_origin_regex" not in cors_opts
 
+    # Production FRONTEND_URL fallback and cross-origin secure cookie defaults
+    monkeypatch.delenv("CORS_ALLOWED_ORIGINS", raising=False)
+    monkeypatch.setenv("FRONTEND_URL", "https://whereismymoney-ui.onrender.com/")
+    monkeypatch.delenv("COOKIE_SECURE", raising=False)
+    monkeypatch.delenv("COOKIE_SAMESITE", raising=False)
+    assert config.get_cors_origins() == ["https://whereismymoney-ui.onrender.com"]
+    assert config.is_cookie_secure() is True
+    assert config.get_cookie_samesite() == "none"
+
 
 def test_settings_key_allowlist_and_validation(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "settings_val.db"))

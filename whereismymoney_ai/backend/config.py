@@ -62,7 +62,20 @@ def get_refresh_token_days() -> int:
 
 def is_cookie_secure() -> bool:
     load_dotenv(override=False)
-    return (os.getenv("COOKIE_SECURE") or "false").strip().lower() == "true"
+    val = (os.getenv("COOKIE_SECURE") or "").strip().lower()
+    if val in {"true", "false"}:
+        return val == "true"
+    return not is_development()
+
+
+def get_cookie_samesite() -> str:
+    load_dotenv(override=False)
+    val = (os.getenv("COOKIE_SAMESITE") or "").strip().lower()
+    if val in {"lax", "strict", "none"}:
+        return val
+    if is_cookie_secure() and not is_development():
+        return "none"
+    return "lax"
 
 
 def get_demo_account_email() -> str:
@@ -91,7 +104,7 @@ def get_max_upload_bytes() -> int:
 
 def get_cors_origins() -> list[str]:
     load_dotenv(override=False)
-    raw = (os.getenv("CORS_ALLOWED_ORIGINS") or "").strip()
+    raw = (os.getenv("CORS_ALLOWED_ORIGINS") or os.getenv("FRONTEND_URL") or "").strip()
     if raw:
         return [o.strip().rstrip("/") for o in raw.split(",") if o.strip()]
     if is_development():
