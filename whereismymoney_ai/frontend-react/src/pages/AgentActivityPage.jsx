@@ -6,10 +6,11 @@ import { formatInr } from '../utils/format';
 import { KpiCard } from '../components/KpiCard';
 import { MetricSkeleton, TableSkeleton } from '../components/Skeleton';
 import { ErrorBanner } from '../components/ErrorBanner';
+import { MarkdownText } from '../components/MarkdownText';
 
 export function AgentActivityPage({ refreshTick }) {
   const { data: runs, loading, error, refresh } = useApiData(() => getAgentRuns(50), [refreshTick]);
-  const { data: actions } = useApiData(getActions, [refreshTick]);
+  const { data: actions, error: actionsError } = useApiData(getActions, [refreshTick]);
   const [selectedId, setSelectedId] = useState(null);
 
   if (error) return <ErrorBanner message={error} onRetry={refresh} />;
@@ -114,9 +115,9 @@ export function AgentActivityPage({ refreshTick }) {
               </div>
 
               {activeRun.explanation && (
-                <p className="mt-4 whitespace-pre-line text-xs leading-relaxed text-slate-200">
-                  {activeRun.explanation}
-                </p>
+                <div className="mt-4">
+                  <MarkdownText content={activeRun.explanation} compact />
+                </div>
               )}
             </div>
 
@@ -154,27 +155,97 @@ export function AgentActivityPage({ refreshTick }) {
             </div>
 
             {/* Approvals, Verification, Errors */}
-            <div className="fintech-card p-5">
-              <h3 className="mb-3 text-sm font-semibold text-white">
-                Planned, Approved & Verified Actions
-              </h3>
-              <pre className="max-h-64 overflow-auto rounded-xl bg-canvas p-3 font-mono text-[11px] text-slate-300">
-                {JSON.stringify(
-                  {
-                    planned_actions: activeRun.planned_actions,
-                    approved_actions: activeRun.approved_actions,
-                    executed_actions: activeRun.executed_actions,
-                    verification: activeRun.verification,
-                    errors: activeRun.errors,
-                  },
-                  null,
-                  2
-                )}
-              </pre>
+            <div className="fintech-card space-y-4 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-white">
+                  Planned, Approved & Verified Actions
+                </h3>
+                <span
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                    activeRun.verification?.success
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                      : activeRun.status === 'awaiting_approval'
+                      ? 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+                      : 'border-slate-500/30 bg-slate-800 text-slate-300'
+                  }`}
+                >
+                  {activeRun.verification?.success
+                    ? `Verified (${activeRun.verification?.verified_count ?? activeRun.verification?.checked_actions ?? 0}/${activeRun.verification?.checked_actions ?? 0})`
+                    : activeRun.status === 'awaiting_approval'
+                    ? 'Awaiting Approval'
+                    : activeRun.status}
+                </span>
+              </div>
+
+              {(activeRun.errors || []).length > 0 && (
+                <div className="space-y-1 rounded-xl border border-amber-500/30 bg-amber-950/30 p-3 text-xs text-amber-200">
+                  <p className="font-semibold text-amber-300">Recovery & Fallback Notices</p>
+                  {activeRun.errors.map((errItem, idx) => (
+                    <p key={idx}>
+                      <span className="font-mono text-amber-300">[{errItem.stage}]</span>{' '}
+                      {errItem.recovery || errItem.error}
+                    </p>
+                  ))}
+                </div>
+              )}
+
+              {(activeRun.executed_actions || []).length > 0 ? (
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {activeRun.executed_actions.map((ex, i) => (
+                    <div key={i} className="rounded-xl border border-emerald-500/25 bg-surface p-3 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-emerald-300">
+                          {ex.type} #{ex.id}
+                        </span>
+                        <span className="text-[11px] text-emerald-400">Verified in SQLite</span>
+                      </div>
+                      <p className="mt-1.5 font-medium text-slate-100">
+                        {ex.category
+                          ? `${ex.category}: ${formatInr(ex.monthly_limit, 2)}/mo`
+                          : `${ex.title} (${ex.due_date})`}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              ) : (activeRun.planned_actions || []).length > 0 ? (
+                <div className="space-y-2">
+                  {activeRun.planned_actions.map((act) => (
+                    <div key={act.action_index} className="rounded-xl border border-border bg-surface p-3 text-xs">
+                      <span className="rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-blue-300">
+                        {act.type}
+                      </span>
+                      <p className="mt-1 text-slate-200">{act.description}</p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-400">No actions recorded for this run.</p>
+              )}
+
+              <details className="rounded-xl border border-border bg-surface/60 p-3 text-xs">
+                <summary className="cursor-pointer font-medium text-slate-400 hover:text-slate-200">
+                  Inspect Raw Verification Payload
+                </summary>
+                <pre className="mt-2 max-h-56 overflow-auto rounded-lg bg-canvas p-3 font-mono text-[11px] text-slate-300">
+                  {JSON.stringify(
+                    {
+                      planned_actions: activeRun.planned_actions,
+                      approved_actions: activeRun.approved_actions,
+                      executed_actions: activeRun.executed_actions,
+                      verification: activeRun.verification,
+                      errors: activeRun.errors,
+                    },
+                    null,
+                    2
+                  )}
+                </pre>
+              </details>
             </div>
           </div>
         </div>
       )}
+
+      {actionsError && <ErrorBanner message={actionsError} />}
 
       {(actions || []).length > 0 && (
         <div className="fintech-card p-5">

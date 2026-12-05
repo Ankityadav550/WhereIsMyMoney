@@ -11,7 +11,7 @@ import {
 import { AlertTriangle, CopyCheck, TrendingUp } from 'lucide-react';
 import { getSpendingIntelligence } from '../services/api';
 import { useApiData } from '../hooks/useApiData';
-import { formatInr } from '../utils/format';
+import { formatAxisInr, formatInr } from '../utils/format';
 import { PeriodFilterBar } from '../components/PeriodFilterBar';
 import { KpiCard } from '../components/KpiCard';
 import { CardSkeleton, MetricSkeleton, TableSkeleton } from '../components/Skeleton';
@@ -160,10 +160,10 @@ export function InsightsPage({ refreshTick }) {
               <p className="mb-4 text-xs text-slate-400">Total observed outflows in selected window</p>
               <div className="h-72">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={cats} layout="vertical" margin={{ left: 30 }}>
+                  <BarChart data={cats} layout="vertical" margin={{ left: 4, right: 12 }}>
                     <CartesianGrid stroke="#1E293B" strokeDasharray="3 3" horizontal={false} />
-                    <XAxis type="number" stroke="#94A3B8" fontSize={11} tickFormatter={(v) => `₹${(v / 1000).toFixed(0)}k`} />
-                    <YAxis type="category" dataKey="category" stroke="#CBD5E1" fontSize={11} width={110} />
+                    <XAxis type="number" stroke="#94A3B8" fontSize={11} tickFormatter={formatAxisInr} />
+                    <YAxis type="category" dataKey="category" stroke="#CBD5E1" fontSize={11} width={96} />
                     <Tooltip
                       formatter={(v) => [formatInr(v, 2), 'Spend']}
                       contentStyle={{

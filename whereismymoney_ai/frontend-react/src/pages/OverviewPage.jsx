@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import { getOverview } from '../services/api';
 import { useApiData } from '../hooks/useApiData';
-import { formatInr } from '../utils/format';
+import { formatAxisInr, formatInr } from '../utils/format';
 import { KpiCard } from '../components/KpiCard';
 import { PeriodFilterBar } from '../components/PeriodFilterBar';
 import { CardSkeleton, MetricSkeleton, TableSkeleton } from '../components/Skeleton';
@@ -48,14 +48,15 @@ function ChartTooltip({ active, payload, label }) {
     <div className="rounded-xl border border-border bg-surface/95 px-3.5 py-2.5 text-xs shadow-xl backdrop-blur-md">
       {label && <p className="mb-1.5 font-semibold text-slate-200">{label}</p>}
       <div className="space-y-1">
-        {payload.map((entry) => (
-          <div key={entry.name} className="flex items-center justify-between gap-4">
+        {payload.map((entry, idx) => (
+          <div key={entry.dataKey || entry.name || idx} className="flex items-center justify-between gap-4">
             <span className="flex items-center gap-1.5 text-slate-300">
-              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: entry.color }} />
+              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: entry.color || entry.payload?.fill }} />
               {entry.name}
             </span>
             <span className="font-mono font-semibold text-white">
               {formatInr(entry.value, 2)}
+              {entry.payload?.share_pct !== undefined ? ` (${entry.payload.share_pct}%)` : ''}
             </span>
           </div>
         ))}
@@ -193,7 +194,7 @@ export function OverviewPage({ refreshTick }) {
                     </defs>
                     <CartesianGrid stroke="#1E293B" strokeDasharray="3 3" vertical={false} />
                     <XAxis dataKey="month" stroke="#94A3B8" fontSize={12} tickLine={false} />
-                    <YAxis stroke="#94A3B8" fontSize={12} tickLine={false} tickFormatter={(v) => `₹${(v / 1000).toFixed(0)}k`} />
+                    <YAxis stroke="#94A3B8" fontSize={12} tickLine={false} tickFormatter={formatAxisInr} />
                     <Tooltip content={<ChartTooltip />} />
                     <Area
                       type="monotone"
@@ -218,7 +219,7 @@ export function OverviewPage({ refreshTick }) {
                   <BarChart data={data.monthly_cashflow || []}>
                     <CartesianGrid stroke="#1E293B" strokeDasharray="3 3" vertical={false} />
                     <XAxis dataKey="month" stroke="#94A3B8" fontSize={12} tickLine={false} />
-                    <YAxis stroke="#94A3B8" fontSize={12} tickLine={false} tickFormatter={(v) => `₹${(v / 1000).toFixed(0)}k`} />
+                    <YAxis stroke="#94A3B8" fontSize={12} tickLine={false} tickFormatter={formatAxisInr} />
                     <Tooltip content={<ChartTooltip />} />
                     <Legend wrapperStyle={{ fontSize: 12 }} />
                     <Bar dataKey="income" name="Income" fill="#10B981" radius={[6, 6, 0, 0]} />
@@ -236,15 +237,15 @@ export function OverviewPage({ refreshTick }) {
                 <h2 className="text-base font-semibold text-white">Category-wise Spending</h2>
                 <p className="text-xs text-slate-400">Proportional share of total expenses</p>
               </div>
-              <div className="h-72">
+              <div className="h-60">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie
                       data={data.category_spending || []}
                       dataKey="amount"
                       nameKey="category"
-                      innerRadius={62}
-                      outerRadius={95}
+                      innerRadius={58}
+                      outerRadius={92}
                       paddingAngle={2}
                     >
                       {(data.category_spending || []).map((entry, idx) => (
@@ -252,9 +253,22 @@ export function OverviewPage({ refreshTick }) {
                       ))}
                     </Pie>
                     <Tooltip content={<ChartTooltip />} />
-                    <Legend wrapperStyle={{ fontSize: 12 }} />
                   </PieChart>
                 </ResponsiveContainer>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {(data.category_spending || []).map((cat, idx) => (
+                  <span
+                    key={cat.category}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface/80 px-2 py-1 text-[11px] text-slate-300"
+                  >
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: CHART_COLORS[idx % CHART_COLORS.length] }}
+                    />
+                    {cat.category} ({cat.share_pct}%)
+                  </span>
+                ))}
               </div>
             </div>
 

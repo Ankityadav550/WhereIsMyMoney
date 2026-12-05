@@ -32,9 +32,7 @@ export function LoginPage() {
       showToast('success', 'Welcome back', user.full_name);
       navigate(destination, { replace: true });
     } catch (err) {
-      const msg = extractApiError(err).message;
-      setError(msg);
-      showToast('error', 'Sign in failed', msg);
+      setError(extractApiError(err).message);
     } finally {
       setSubmitting(false);
     }

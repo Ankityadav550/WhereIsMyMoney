@@ -1,10 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Check, Loader2, UserPlus, X } from 'lucide-react';
+import { Eye, EyeOff, Loader2, UserPlus } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { extractApiError } from '../utils/format';
 import { AuthShell } from '../components/AuthShell';
+import {
+  getPasswordChecks,
+  PasswordStrengthChecklist,
+} from '../components/PasswordStrengthChecklist';
 
 export function RegisterPage() {
   const { register } = useAuth();
@@ -15,19 +19,11 @@ export function RegisterPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const checks = useMemo(
-    () => [
-      { ok: password.length >= 8, label: 'At least 8 characters' },
-      { ok: /[A-Z]/.test(password), label: 'One uppercase letter' },
-      { ok: /[a-z]/.test(password), label: 'One lowercase letter' },
-      { ok: /\d/.test(password), label: 'One number' },
-      { ok: /[^A-Za-z0-9]/.test(password), label: 'One special character' },
-    ],
-    [password]
-  );
+  const checks = getPasswordChecks(password);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -56,9 +52,7 @@ export function RegisterPage() {
       showToast('success', 'Account created', 'Your isolated financial workspace is ready.');
       navigate('/', { replace: true });
     } catch (err) {
-      const msg = extractApiError(err).message;
-      setError(msg);
-      showToast('error', 'Registration failed', msg);
+      setError(extractApiError(err).message);
     } finally {
       setSubmitting(false);
     }
@@ -112,28 +106,26 @@ export function RegisterPage() {
 
         <div>
           <label className="mb-1.5 block text-xs font-medium text-slate-300">Password</label>
-          <input
-            type="password"
-            autoComplete="new-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Create a strong password"
-            className="fintech-input"
-            required
-          />
-          <div className="mt-2 grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-surface/80 p-2.5 text-[11px]">
-            {checks.map((c) => (
-              <div
-                key={c.label}
-                className={`flex items-center gap-1.5 ${
-                  c.ok ? 'text-emerald-400' : 'text-slate-500'
-                }`}
-              >
-                {c.ok ? <Check className="h-3 w-3 shrink-0" /> : <X className="h-3 w-3 shrink-0" />}
-                <span>{c.label}</span>
-              </div>
-            ))}
+          <div className="relative">
+            <input
+              type={showPw ? 'text' : 'password'}
+              autoComplete="new-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Create a strong password"
+              className="fintech-input pr-10"
+              required
+            />
+            <button
+              type="button"
+              onClick={() => setShowPw((s) => !s)}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200"
+              aria-label={showPw ? 'Hide password' : 'Show password'}
+            >
+              {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
           </div>
+          <PasswordStrengthChecklist password={password} />
         </div>
 
         <div>
@@ -141,7 +133,7 @@ export function RegisterPage() {
             Confirm password
           </label>
           <input
-            type="password"
+            type={showPw ? 'text' : 'password'}
             autoComplete="new-password"
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}

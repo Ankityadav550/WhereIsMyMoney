@@ -14,6 +14,8 @@ import { useApiData } from '../hooks/useApiData';
 import { extractApiError, formatInr } from '../utils/format';
 import { useToast } from '../context/ToastContext';
 import { EmptyState } from '../components/EmptyState';
+import { ErrorBanner } from '../components/ErrorBanner';
+import { MarkdownText } from '../components/MarkdownText';
 import { CardSkeleton } from '../components/Skeleton';
 
 const PRESET_GOALS = [
@@ -25,7 +27,12 @@ const PRESET_GOALS = [
 
 export function InvestigatorPage({ refreshTick, onDataChanged }) {
   const { showToast } = useToast();
-  const { data: txns, loading: txLoading } = useApiData(getTransactions, [refreshTick]);
+  const {
+    data: txns,
+    loading: txLoading,
+    error: txError,
+    refresh: refreshTx,
+  } = useApiData(getTransactions, [refreshTick]);
   const { data: settings } = useApiData(getSettings, [refreshTick]);
 
   const [goal, setGoal] = useState(PRESET_GOALS[0]);
@@ -107,6 +114,7 @@ export function InvestigatorPage({ refreshTick, onDataChanged }) {
     }
   };
 
+  if (txError) return <ErrorBanner message={txError} onRetry={refreshTx} />;
   if (txLoading) return <CardSkeleton height="h-80" />;
   if (!txns || !txns.length) return <EmptyState />;
 
@@ -241,9 +249,21 @@ export function InvestigatorPage({ refreshTick, onDataChanged }) {
               </div>
             </div>
 
-            <div className="mt-4 whitespace-pre-line text-sm leading-relaxed text-slate-200">
-              {result.explanation}
+            <div className="mt-4">
+              <MarkdownText content={result.explanation} />
             </div>
+
+            {(result.errors || []).length > 0 && (
+              <div className="mt-4 space-y-1.5 rounded-xl border border-amber-500/30 bg-amber-950/30 p-3.5 text-xs text-amber-200">
+                <p className="font-semibold text-amber-300">Execution Notices & Recoveries</p>
+                {result.errors.map((errItem, idx) => (
+                  <p key={idx}>
+                    <span className="font-mono text-amber-300">[{errItem.stage}]</span>{' '}
+                    {errItem.recovery || errItem.error}
+                  </p>
+                ))}
+              </div>
+            )}
 
             {(result.findings?.summary_points || []).length > 0 && (
               <div className="mt-5 rounded-xl border border-border bg-surface/70 p-4">

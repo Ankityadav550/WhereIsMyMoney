@@ -1,10 +1,14 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { CheckCircle2, Loader2 } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { extractApiError } from '../utils/format';
 import { AuthShell } from '../components/AuthShell';
+import {
+  getPasswordChecks,
+  PasswordStrengthChecklist,
+} from '../components/PasswordStrengthChecklist';
 
 export function ResetPasswordPage() {
   const { resetPassword } = useAuth();
@@ -15,6 +19,7 @@ export function ResetPasswordPage() {
   const [token, setToken] = useState(searchParams.get('token') || '');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -23,6 +28,10 @@ export function ResetPasswordPage() {
     setError('');
     if (newPassword !== confirmPassword) {
       setError('Passwords do not match.');
+      return;
+    }
+    if (getPasswordChecks(newPassword).some((c) => !c.ok)) {
+      setError('Please satisfy all password strength requirements.');
       return;
     }
     setSubmitting(true);
@@ -35,9 +44,7 @@ export function ResetPasswordPage() {
       showToast('success', 'Password reset', 'You can now sign in with your new password.');
       navigate('/login', { replace: true });
     } catch (err) {
-      const msg = extractApiError(err).message;
-      setError(msg);
-      showToast('error', 'Reset failed', msg);
+      setError(extractApiError(err).message);
     } finally {
       setSubmitting(false);
     }
@@ -76,15 +83,26 @@ export function ResetPasswordPage() {
 
         <div>
           <label className="mb-1.5 block text-xs font-medium text-slate-300">New password</label>
-          <input
-            type="password"
-            autoComplete="new-password"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            placeholder="Min 8 chars, upper, lower, number, symbol"
-            className="fintech-input"
-            required
-          />
+          <div className="relative">
+            <input
+              type={showPw ? 'text' : 'password'}
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="Min 8 chars, upper, lower, number, symbol"
+              className="fintech-input pr-10"
+              required
+            />
+            <button
+              type="button"
+              onClick={() => setShowPw((s) => !s)}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200"
+              aria-label={showPw ? 'Hide password' : 'Show password'}
+            >
+              {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          </div>
+          <PasswordStrengthChecklist password={newPassword} />
         </div>
 
         <div>
@@ -92,7 +110,7 @@ export function ResetPasswordPage() {
             Confirm new password
           </label>
           <input
-            type="password"
+            type={showPw ? 'text' : 'password'}
             autoComplete="new-password"
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}

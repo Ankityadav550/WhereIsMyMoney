@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Calendar } from 'lucide-react';
 
 const PERIODS = [
@@ -10,6 +10,12 @@ const PERIODS = [
   { id: 'custom', label: 'Custom range' },
 ];
 
+function isValidIsoDate(val) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(val || '')) return false;
+  const year = Number(val.slice(0, 4));
+  return year >= 1900 && year <= 2100;
+}
+
 export function PeriodFilterBar({
   period,
   onPeriodChange,
@@ -18,6 +24,27 @@ export function PeriodFilterBar({
   onStartDateChange,
   onEndDateChange,
 }) {
+  const [draftStart, setDraftStart] = useState(startDate);
+  const [draftEnd, setDraftEnd] = useState(endDate);
+
+  useEffect(() => {
+    setDraftStart(startDate);
+  }, [startDate]);
+
+  useEffect(() => {
+    setDraftEnd(endDate);
+  }, [endDate]);
+
+  const handleStartChange = (val) => {
+    setDraftStart(val);
+    if (isValidIsoDate(val)) onStartDateChange(val);
+  };
+
+  const handleEndChange = (val) => {
+    setDraftEnd(val);
+    if (isValidIsoDate(val)) onEndDateChange(val);
+  };
+
   return (
     <div className="fintech-card flex flex-col gap-3 p-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -44,16 +71,16 @@ export function PeriodFilterBar({
         <div className="flex flex-wrap items-center gap-2">
           <input
             type="date"
-            value={startDate}
-            onChange={(e) => onStartDateChange(e.target.value)}
+            value={draftStart}
+            onChange={(e) => handleStartChange(e.target.value)}
             className="fintech-input w-auto py-1.5 text-xs"
             aria-label="Start date"
           />
           <span className="text-xs text-slate-500">to</span>
           <input
             type="date"
-            value={endDate}
-            onChange={(e) => onEndDateChange(e.target.value)}
+            value={draftEnd}
+            onChange={(e) => handleEndChange(e.target.value)}
             className="fintech-input w-auto py-1.5 text-xs"
             aria-label="End date"
           />

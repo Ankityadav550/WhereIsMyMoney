@@ -76,6 +76,12 @@ export function Layout({ refreshTick, onDataChanged }) {
 
   const activeItem = ALL_ITEMS.find((i) => i.to === location.pathname) || ALL_ITEMS[0];
 
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.title = `${activeItem.label} · WhereIsMyMoney AI`;
+    }
+  }, [activeItem.label]);
+
   const SidebarBody = (
     <div className="flex h-full flex-col overflow-y-auto px-4 py-5">
       <div className="flex items-center justify-between">

@@ -29,6 +29,14 @@ export function AuthProvider({ children }) {
   }, [showToast]);
 
   useEffect(() => {
+    const hasCsrfCookie =
+      typeof document !== 'undefined' &&
+      document.cookie.split('; ').some((row) => row.startsWith('wimm_csrf_token='));
+    if (!hasCsrfCookie) {
+      setAuthLoading(false);
+      return undefined;
+    }
+
     let active = true;
     // Restore session using HttpOnly refresh cookie + CSRF cookie if present
     refreshSession()

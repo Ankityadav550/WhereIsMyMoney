@@ -4,6 +4,7 @@ import {
   createBudget,
   createReminder,
   deleteBudget,
+  deleteReminder,
   getBudgets,
   getReminders,
   getSavingsOpportunities,
@@ -33,8 +34,12 @@ const CATEGORIES = [
 export function BudgetsPage({ refreshTick, onDataChanged }) {
   const { showToast } = useToast();
   const { data: budgets, loading, error, refresh } = useApiData(getBudgets, [refreshTick]);
-  const { data: reminders, refresh: refreshReminders } = useApiData(getReminders, [refreshTick]);
-  const { data: txns } = useApiData(getTransactions, [refreshTick]);
+  const {
+    data: reminders,
+    error: remError,
+    refresh: refreshReminders,
+  } = useApiData(getReminders, [refreshTick]);
+  const { data: txns, error: txError } = useApiData(getTransactions, [refreshTick]);
   const { data: settings } = useApiData(getSettings, [refreshTick]);
   const defaultMonthlyGoal = Number(settings?.default_savings_goal ?? 3000);
   const { data: savingsData } = useApiData(
@@ -121,7 +126,18 @@ export function BudgetsPage({ refreshTick, onDataChanged }) {
     }
   };
 
-  if (error) return <ErrorBanner message={error} onRetry={refresh} />;
+  const handleDeleteReminder = async (id) => {
+    try {
+      await deleteReminder(id);
+      showToast('info', 'Reminder deleted');
+      refreshReminders();
+      if (onDataChanged) onDataChanged();
+    } catch (err) {
+      showToast('error', 'Delete failed', extractApiError(err).message);
+    }
+  };
+
+  if (error || txError) return <ErrorBanner message={error || txError} onRetry={refresh} />;
   if (loading) {
     return (
       <div className="space-y-6">
@@ -157,7 +173,8 @@ export function BudgetsPage({ refreshTick, onDataChanged }) {
               {budgetList.map((b) => {
                 const spent = Number(spendByCat[b.category] || 0);
                 const lim = Number(b.monthly_limit || 1);
-                const pct = Math.min(100, Math.round((spent / lim) * 100));
+                const actualPct = Math.round((spent / lim) * 100);
+                const barPct = Math.min(100, actualPct);
                 const over = spent > lim;
                 return (
                   <div key={b.id} className="rounded-xl border border-border bg-surface p-4">
@@ -167,7 +184,7 @@ export function BudgetsPage({ refreshTick, onDataChanged }) {
                         <p className="mt-0.5 font-mono text-xs text-slate-300">
                           {formatInr(spent, 2)} / {formatInr(lim, 2)}{' '}
                           <span className={over ? 'text-rose-400' : 'text-emerald-400'}>
-                            ({pct}% · {over ? 'Over budget' : 'On track'})
+                            ({actualPct}% · {over ? 'Over budget' : 'On track'})
                           </span>
                         </p>
                       </div>
@@ -185,7 +202,7 @@ export function BudgetsPage({ refreshTick, onDataChanged }) {
                         className={`h-full rounded-full transition-all ${
                           over ? 'bg-rose-500' : 'bg-emerald-500'
                         }`}
-                        style={{ width: `${pct}%` }}
+                        style={{ width: `${barPct}%` }}
                       />
                     </div>
                   </div>
@@ -218,7 +235,7 @@ export function BudgetsPage({ refreshTick, onDataChanged }) {
             <label className="mb-1 block text-xs font-medium text-slate-300">Monthly Limit (₹)</label>
             <input
               type="number"
-              min={100}
+              min={1}
               step={250}
               value={limit}
               onChange={(e) => setLimit(e.target.value)}
@@ -304,11 +321,13 @@ export function BudgetsPage({ refreshTick, onDataChanged }) {
           </form>
         </div>
 
-        {(reminders || []).length === 0 ? (
+        {remError && <ErrorBanner message={remError} onRetry={refreshReminders} />}
+
+        {!remError && (reminders || []).length === 0 ? (
           <p className="text-xs text-slate-400">No reminders saved yet.</p>
         ) : (
           <div className="space-y-2.5">
-            {reminders.map((r) => (
+            {(reminders || []).map((r) => (
               <div
                 key={r.id}
                 className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface p-3.5 text-xs"
@@ -320,14 +339,24 @@ export function BudgetsPage({ refreshTick, onDataChanged }) {
                   </p>
                   {r.note && <p className="mt-0.5 text-slate-400">{r.note}</p>}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => toggleReminder(r)}
-                  className="btn-secondary py-1 text-xs"
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  {r.status === 'completed' ? 'Reopen' : 'Mark Done'}
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => toggleReminder(r)}
+                    className="btn-secondary py-1 text-xs"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    {r.status === 'completed' ? 'Reopen' : 'Mark Done'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteReminder(r.id)}
+                    className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/10 hover:text-rose-400"
+                    aria-label={`Delete reminder ${r.title}`}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>

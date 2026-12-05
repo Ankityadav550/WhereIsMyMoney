@@ -10,6 +10,16 @@ export function formatInr(value, decimals = 0) {
   return `${sign}₹${formatted}`;
 }
 
+export function formatAxisInr(value) {
+  const num = Number(value || 0);
+  if (Number.isNaN(num) || num === 0) return '₹0';
+  const sign = num < 0 ? '-' : '';
+  const abs = Math.abs(num);
+  if (abs >= 100000) return `${sign}₹${(abs / 100000).toFixed(1).replace(/\.0$/, '')}L`;
+  if (abs >= 1000) return `${sign}₹${(abs / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+  return `${sign}₹${Math.round(abs)}`;
+}
+
 export function formatPct(value, decimals = 1) {
   const num = Number(value || 0);
   if (Number.isNaN(num)) return '0.0%';
@@ -19,10 +29,17 @@ export function formatPct(value, decimals = 1) {
 export function extractApiError(error) {
   const payload = error?.response?.data;
   if (payload && typeof payload === 'object') {
-    return {
-      message: payload.detail || error.message || 'Request failed',
-      payload,
-    };
+    let message = error?.message || 'Request failed';
+    if (typeof payload.detail === 'string' && payload.detail.trim()) {
+      message = payload.detail;
+    } else if (Array.isArray(payload.detail) && payload.detail.length > 0) {
+      message = payload.detail
+        .map((item) => (typeof item === 'string' ? item : item?.msg || JSON.stringify(item)))
+        .join('; ');
+    } else if (payload.detail && typeof payload.detail === 'object') {
+      message = payload.detail.message || JSON.stringify(payload.detail);
+    }
+    return { message, payload };
   }
   if (error?.code === 'ERR_NETWORK') {
     return {

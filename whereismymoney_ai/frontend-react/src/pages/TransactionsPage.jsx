@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Search, Download, ArrowUpRight, ArrowDownRight } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Search, Download, ArrowUpRight, ArrowDownRight, RotateCcw } from 'lucide-react';
 import { getTransactions, updateTransactionCategory } from '../services/api';
 import { useApiData } from '../hooks/useApiData';
 import { extractApiError, formatInr } from '../utils/format';
@@ -28,7 +28,9 @@ export function TransactionsPage({ refreshTick, onDataChanged }) {
   const [search, setSearch] = useState('');
   const [direction, setDirection] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
+  const [page, setPage] = useState(1);
   const [savingId, setSavingId] = useState(null);
+  const pageSize = 50;
 
   const rows = data || [];
 
@@ -60,6 +62,17 @@ export function TransactionsPage({ refreshTick, onDataChanged }) {
     }
     return { inc, exp, net: inc - exp };
   }, [filtered]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, direction, categoryFilter, refreshTick]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pageRows = useMemo(
+    () => filtered.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [filtered, safePage]
+  );
 
   const handleCategoryChange = async (txId, newCat) => {
     setSavingId(txId);
@@ -171,65 +184,116 @@ export function TransactionsPage({ refreshTick, onDataChanged }) {
       </div>
 
       <div className="fintech-card overflow-hidden p-5">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-border text-[11px] uppercase tracking-wider text-slate-400">
-              <tr>
-                <th className="pb-3 pr-4">Date</th>
-                <th className="pb-3 pr-4">Merchant</th>
-                <th className="pb-3 pr-4">Description</th>
-                <th className="pb-3 pr-4">Category</th>
-                <th className="pb-3 pr-4">Ref / UTR</th>
-                <th className="pb-3 text-right">Amount</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/60">
-              {filtered.map((tx) => (
-                <tr key={tx.id} className="hover:bg-elevated/40">
-                  <td className="whitespace-nowrap py-3 pr-4 font-mono text-slate-400">
-                    {tx.date}
-                  </td>
-                  <td className="py-3 pr-4 font-medium text-slate-100">{tx.merchant}</td>
-                  <td className="max-w-xs truncate py-3 pr-4 text-slate-400" title={tx.description}>
-                    {tx.description}
-                  </td>
-                  <td className="py-3 pr-4">
-                    <select
-                      value={tx.category}
-                      disabled={savingId === tx.id}
-                      onChange={(e) => handleCategoryChange(tx.id, e.target.value)}
-                      className="rounded-lg border border-border bg-surface px-2 py-1 text-xs text-slate-200 focus:border-blue-500 focus:outline-none"
-                      aria-label={`Category for ${tx.merchant}`}
-                    >
-                      {categories.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  <td className="whitespace-nowrap py-3 pr-4 font-mono text-[11px] text-slate-500">
-                    {tx.reference_number || '—'}
-                  </td>
-                  <td className="whitespace-nowrap py-3 text-right font-mono font-semibold">
-                    <span
-                      className={`inline-flex items-center gap-1 ${
-                        tx.direction === 'income' ? 'text-emerald-400' : 'text-rose-400'
-                      }`}
-                    >
-                      {tx.direction === 'income' ? (
-                        <ArrowDownRight className="h-3.5 w-3.5" />
-                      ) : (
-                        <ArrowUpRight className="h-3.5 w-3.5" />
-                      )}
-                      {formatInr(tx.amount, 2)}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        {filtered.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
+            <p className="text-sm font-medium text-slate-300">
+              No transactions match your current search or filters.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setDirection('all');
+                setCategoryFilter('all');
+              }}
+              className="btn-secondary py-1.5 text-xs"
+            >
+              <RotateCcw className="h-3.5 w-3.5" /> Reset Filters
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-border text-[11px] uppercase tracking-wider text-slate-400">
+                  <tr>
+                    <th className="pb-3 pr-4">Date</th>
+                    <th className="pb-3 pr-4">Merchant</th>
+                    <th className="pb-3 pr-4">Description</th>
+                    <th className="pb-3 pr-4">Category</th>
+                    <th className="pb-3 pr-4">Ref / UTR</th>
+                    <th className="pb-3 text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/60">
+                  {pageRows.map((tx) => (
+                    <tr key={tx.id} className="hover:bg-elevated/40">
+                      <td className="whitespace-nowrap py-3 pr-4 font-mono text-slate-400">
+                        {tx.date}
+                      </td>
+                      <td className="py-3 pr-4 font-medium text-slate-100">{tx.merchant}</td>
+                      <td className="max-w-xs truncate py-3 pr-4 text-slate-400" title={tx.description}>
+                        {tx.description}
+                      </td>
+                      <td className="py-3 pr-4">
+                        <select
+                          value={tx.category}
+                          disabled={savingId === tx.id}
+                          onChange={(e) => handleCategoryChange(tx.id, e.target.value)}
+                          className="rounded-lg border border-border bg-surface px-2 py-1 text-xs text-slate-200 focus:border-blue-500 focus:outline-none"
+                          aria-label={`Category for ${tx.merchant}`}
+                        >
+                          {categories.map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="whitespace-nowrap py-3 pr-4 font-mono text-[11px] text-slate-500">
+                        {tx.reference_number || '—'}
+                      </td>
+                      <td className="whitespace-nowrap py-3 text-right font-mono font-semibold">
+                        <span
+                          className={`inline-flex items-center gap-1 ${
+                            tx.direction === 'income' ? 'text-emerald-400' : 'text-rose-400'
+                          }`}
+                        >
+                          {tx.direction === 'income' ? (
+                            <ArrowDownRight className="h-3.5 w-3.5" />
+                          ) : (
+                            <ArrowUpRight className="h-3.5 w-3.5" />
+                          )}
+                          {formatInr(tx.amount, 2)}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {filtered.length > pageSize && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs text-slate-400">
+                <span>
+                  Showing {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, filtered.length)} of{' '}
+                  {filtered.length}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="btn-secondary px-3 py-1 text-xs"
+                  >
+                    Previous
+                  </button>
+                  <span className="font-mono text-slate-300">
+                    {safePage} / {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    className="btn-secondary px-3 py-1 text-xs"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
+        )}
       </div>
     </div>
   );

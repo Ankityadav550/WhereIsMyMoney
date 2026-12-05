@@ -54,7 +54,12 @@ export function GoalsPage({ refreshTick, onDataChanged }) {
   };
 
   const handleUpdateSaved = async (g) => {
-    const val = Number(editSaved[g.id] ?? g.current_saved);
+    const raw = editSaved[g.id] ?? g.current_saved;
+    const val = Number(raw);
+    if (String(raw).trim() === '' || Number.isNaN(val) || val < 0) {
+      showToast('error', 'Validation error', 'Enter a valid non-negative saved amount.');
+      return;
+    }
     try {
       await updateGoal(g.id, {
         current_saved: val,
@@ -102,8 +107,9 @@ export function GoalsPage({ refreshTick, onDataChanged }) {
           ) : (
             <div className="space-y-4">
               {list.map((g) => {
-                const pct = Math.min(100, Math.round((g.current_saved / g.target_amount) * 100));
-                const rem = Math.max(0, g.target_amount - g.current_saved);
+                const target = Number(g.target_amount || 0);
+                const pct = target > 0 ? Math.min(100, Math.round((g.current_saved / target) * 100)) : 0;
+                const rem = Math.max(0, target - g.current_saved);
                 const eta = g.monthly_target > 0 && rem > 0 ? ` · ~${(rem / g.monthly_target).toFixed(1)} mo left` : '';
                 return (
                   <div key={g.id} className="rounded-xl border border-border bg-surface p-4">

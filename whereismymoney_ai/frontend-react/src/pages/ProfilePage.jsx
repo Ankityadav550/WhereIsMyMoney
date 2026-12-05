@@ -1,8 +1,12 @@
 import React, { useState } from 'react';
-import { KeyRound, LogOut, ShieldCheck, User } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, LogOut, ShieldCheck, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { extractApiError } from '../utils/format';
+import {
+  getPasswordChecks,
+  PasswordStrengthChecklist,
+} from '../components/PasswordStrengthChecklist';
 
 export function ProfilePage() {
   const { user, changePassword, logout } = useAuth();
@@ -11,12 +15,17 @@ export function ProfilePage() {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPw, setShowPw] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const handlePasswordChange = async (e) => {
     e.preventDefault();
     if (newPassword !== confirmPassword) {
       showToast('error', 'Validation error', 'New passwords do not match.');
+      return;
+    }
+    if (getPasswordChecks(newPassword).some((c) => !c.ok)) {
+      showToast('error', 'Validation error', 'Please satisfy all password strength requirements.');
       return;
     }
     setSaving(true);
@@ -88,7 +97,7 @@ export function ProfilePage() {
         <div>
           <label className="mb-1 block text-xs text-slate-300">Current password</label>
           <input
-            type="password"
+            type={showPw ? 'text' : 'password'}
             value={currentPassword}
             onChange={(e) => setCurrentPassword(e.target.value)}
             className="fintech-input"
@@ -97,19 +106,30 @@ export function ProfilePage() {
         </div>
         <div>
           <label className="mb-1 block text-xs text-slate-300">New password</label>
-          <input
-            type="password"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            placeholder="Min 8 chars, upper, lower, number, symbol"
-            className="fintech-input"
-            required
-          />
+          <div className="relative">
+            <input
+              type={showPw ? 'text' : 'password'}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="Min 8 chars, upper, lower, number, symbol"
+              className="fintech-input pr-10"
+              required
+            />
+            <button
+              type="button"
+              onClick={() => setShowPw((s) => !s)}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200"
+              aria-label={showPw ? 'Hide passwords' : 'Show passwords'}
+            >
+              {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          </div>
+          <PasswordStrengthChecklist password={newPassword} />
         </div>
         <div>
           <label className="mb-1 block text-xs text-slate-300">Confirm new password</label>
           <input
-            type="password"
+            type={showPw ? 'text' : 'password'}
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
             className="fintech-input"

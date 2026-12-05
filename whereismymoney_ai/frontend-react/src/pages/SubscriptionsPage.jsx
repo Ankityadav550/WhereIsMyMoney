@@ -28,7 +28,12 @@ function estimateAnnualSubscription(item) {
 
 export function SubscriptionsPage({ refreshTick, onDataChanged }) {
   const { showToast } = useToast();
-  const { data: txns, loading: txLoading } = useApiData(getTransactions, [refreshTick]);
+  const {
+    data: txns,
+    loading: txLoading,
+    error: txError,
+    refresh: refreshTx,
+  } = useApiData(getTransactions, [refreshTick]);
   const { data, loading, error, refresh } = useApiData(getRecurringPayments, [refreshTick]);
   const [filter, setFilter] = useState('All');
   const [savingKey, setSavingKey] = useState(null);
@@ -68,7 +73,7 @@ export function SubscriptionsPage({ refreshTick, onDataChanged }) {
     }
   };
 
-  if (error) return <ErrorBanner message={error} onRetry={refresh} />;
+  if (error || txError) return <ErrorBanner message={error || txError} onRetry={error ? refresh : refreshTx} />;
   if (loading || txLoading) {
     return (
       <div className="space-y-6">
@@ -87,14 +92,14 @@ export function SubscriptionsPage({ refreshTick, onDataChanged }) {
           value={String(subs.length)}
           icon={Repeat}
           iconTone="blue"
-          subtitle={`${formatInr(subCycleTotal)} / cycle`}
+          subtitle={`${formatInr(subCycleTotal)} per-charge sum`}
         />
         <KpiCard
           title="Recurring Bills"
           value={String(bills.length)}
           icon={CreditCard}
           iconTone="emerald"
-          subtitle={`${formatInr(billCycleTotal)} / cycle`}
+          subtitle={`${formatInr(billCycleTotal)} per-charge sum`}
         />
         <KpiCard
           title="Repeated P2P"

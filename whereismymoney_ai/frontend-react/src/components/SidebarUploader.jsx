@@ -1,14 +1,19 @@
-import React, { useEffect, useState } from 'react';
-import { Upload, FileSpreadsheet, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Upload, FileSpreadsheet, CheckCircle2, AlertTriangle, Loader2, X } from 'lucide-react';
 import { getSettings, inspectStatement, uploadStatement } from '../services/api';
 import { extractApiError, formatInr } from '../utils/format';
 import { useToast } from '../context/ToastContext';
 
 export function SidebarUploader({ refreshTick = 0, onImported }) {
   const { showToast } = useToast();
+  const fileInputRef = useRef(null);
   const [file, setFile] = useState(null);
   const [mode, setMode] = useState('replace');
   const [modeTouched, setModeTouched] = useState(false);
+
+  useEffect(() => {
+    setModeTouched(false);
+  }, [refreshTick]);
 
   useEffect(() => {
     let active = true;
@@ -25,6 +30,7 @@ export function SidebarUploader({ refreshTick = 0, onImported }) {
       active = false;
     };
   }, [refreshTick, modeTouched]);
+
   const [uploading, setUploading] = useState(false);
   const [summary, setSummary] = useState(null);
   const [errorInfo, setErrorInfo] = useState(null);
@@ -41,8 +47,22 @@ export function SidebarUploader({ refreshTick = 0, onImported }) {
   const handleFileChange = (e) => {
     const picked = e.target.files?.[0] || null;
     setFile(picked);
+    setSummary(null);
     setErrorInfo(null);
     setSelectedSheet('');
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  const clearSelectedFile = () => {
+    setFile(null);
+    setSummary(null);
+    setErrorInfo(null);
+    setSelectedSheet('');
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
   };
 
   const submitUpload = async (customMapping = null, sheetOverride = null) => {
@@ -128,19 +148,33 @@ export function SidebarUploader({ refreshTick = 0, onImported }) {
         <FileSpreadsheet className="h-4 w-4 text-blue-400" />
       </div>
 
-      <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-border bg-canvas/70 px-3 py-3 text-center transition hover:border-blue-500/60 hover:bg-elevated/40">
-        <Upload className="mb-1.5 h-5 w-5 text-slate-400" />
-        <span className="max-w-full truncate text-xs font-medium text-slate-200">
-          {file ? file.name : 'Choose CSV, Excel, or PDF'}
-        </span>
-        <span className="mt-0.5 text-[11px] text-slate-500">Paytm / Bank statements</span>
-        <input
-          type="file"
-          accept=".csv,.xlsx,.xls,.pdf"
-          onChange={handleFileChange}
-          className="hidden"
-        />
-      </label>
+      <div className="relative">
+        <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-border bg-canvas/70 px-3 py-3 text-center transition hover:border-blue-500/60 hover:bg-elevated/40">
+          <Upload className="mb-1.5 h-5 w-5 text-slate-400" />
+          <span className="max-w-full truncate px-4 text-xs font-medium text-slate-200">
+            {file ? file.name : 'Choose CSV, Excel, or PDF'}
+          </span>
+          <span className="mt-0.5 text-[11px] text-slate-500">Paytm / Bank · Max 10 MB</span>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".csv,.xlsx,.xls,.pdf"
+            onChange={handleFileChange}
+            className="hidden"
+          />
+        </label>
+        {file && (
+          <button
+            type="button"
+            onClick={clearSelectedFile}
+            title="Clear selected file"
+            aria-label="Clear selected file"
+            className="absolute right-2 top-2 rounded-md p-1 text-slate-400 hover:bg-elevated hover:text-slate-200"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </div>
 
       <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-canvas p-1 text-xs">
         <button
