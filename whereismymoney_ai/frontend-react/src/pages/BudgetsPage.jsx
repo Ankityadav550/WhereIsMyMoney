@@ -56,6 +56,14 @@ export function BudgetsPage({ refreshTick, onDataChanged }) {
   }, [txns]);
 
   const budgetList = budgets || [];
+  const categoryOptions = useMemo(() => {
+    const merged = new Set([
+      ...CATEGORIES,
+      ...Object.keys(spendByCat),
+      ...budgetList.map((b) => b.category).filter(Boolean),
+    ]);
+    return Array.from(merged).sort();
+  }, [spendByCat, budgetList]);
   const totalBudget = budgetList.reduce((acc, b) => acc + Number(b.monthly_limit || 0), 0);
   const totalSpent = budgetList.reduce((acc, b) => acc + Number(spendByCat[b.category] || 0), 0);
 
@@ -193,7 +201,7 @@ export function BudgetsPage({ refreshTick, onDataChanged }) {
               onChange={(e) => setCategory(e.target.value)}
               className="fintech-input"
             >
-              {CATEGORIES.map((c) => (
+              {categoryOptions.map((c) => (
                 <option key={c} value={c}>
                   {c}
                 </option>
@@ -238,9 +246,14 @@ export function BudgetsPage({ refreshTick, onDataChanged }) {
                 <button
                   type="button"
                   onClick={async () => {
-                    await createBudget(s.category, s.suggested_monthly_budget);
-                    showToast('success', 'Applied suggested limit', s.category);
-                    refresh();
+                    try {
+                      await createBudget(s.category, s.suggested_monthly_budget);
+                      showToast('success', 'Applied suggested limit', s.category);
+                      refresh();
+                      if (onDataChanged) onDataChanged();
+                    } catch (err) {
+                      showToast('error', 'Failed to apply limit', extractApiError(err).message);
+                    }
                   }}
                   className="btn-secondary mt-3 w-full py-1.5 text-xs"
                 >

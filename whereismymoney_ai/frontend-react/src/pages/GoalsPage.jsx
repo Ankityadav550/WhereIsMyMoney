@@ -122,8 +122,14 @@ export function GoalsPage({ refreshTick, onDataChanged }) {
                       <button
                         type="button"
                         onClick={async () => {
-                          await deleteGoal(g.id);
-                          refresh();
+                          try {
+                            await deleteGoal(g.id);
+                            showToast('info', 'Savings goal deleted', g.name);
+                            refresh();
+                            if (onDataChanged) onDataChanged();
+                          } catch (err) {
+                            showToast('error', 'Delete failed', extractApiError(err).message);
+                          }
                         }}
                         className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/10 hover:text-rose-400"
                         aria-label={`Delete ${g.name}`}

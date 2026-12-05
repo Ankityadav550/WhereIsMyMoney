@@ -1,6 +1,6 @@
 # WhereIsMyMoney AI
 
-An agentic personal-finance investigation and planning application built with **FastAPI**, **LangGraph**, **SQLite**, and a modern **React + Vite + Tailwind CSS + Recharts** frontend (legacy Streamlit UI preserved in `frontend/`). Import CSV, Excel (including multi-sheet Paytm statements), or text-based PDF statements, explore financial intelligence across 9 views, and run a tool-calling LangGraph investigator with human-in-the-loop action approvals.
+An agentic personal-finance investigation and planning application built with **FastAPI**, **LangGraph**, **SQLite**, and a **React + Vite + Tailwind CSS + Recharts** frontend. Import CSV, Excel (including multi-sheet Paytm statements), or text-based PDF statements, explore financial intelligence across 9 views, and run a tool-calling LangGraph investigator with human-in-the-loop action approvals.
 
 ## Safety
 Use sample or redacted data. This educational app does not connect to banks, move money, cancel subscriptions, or contact merchants. Duplicate/unusual flags are only candidates for human review, not proof of fraud. Not financial advice.
@@ -25,8 +25,6 @@ npm run dev
 ```
 
 Open the React dashboard at http://localhost:5173 (or http://127.0.0.1:5173). API docs: http://127.0.0.1:8000/docs.
-
-> Legacy Streamlit UI (preserved during migration): `.\.venv\Scripts\streamlit.exe run frontend/app.py` (http://localhost:8501).
 
 Upload `data/sample_transactions.csv` or a Paytm Excel statement to try it. Optional: add a Groq API key to `.env`; without it, the LangGraph agent uses a transparent deterministic goal-aware tool selector and all analysis/actions work locally.
 

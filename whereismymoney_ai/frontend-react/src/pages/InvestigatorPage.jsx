@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BrainCircuit,
   CheckCircle2,
@@ -30,6 +30,13 @@ export function InvestigatorPage({ refreshTick, onDataChanged }) {
 
   const [goal, setGoal] = useState(PRESET_GOALS[0]);
   const [savingsTarget, setSavingsTarget] = useState(3000);
+  const [targetTouched, setTargetTouched] = useState(false);
+
+  useEffect(() => {
+    if (!targetTouched && settings?.default_savings_goal !== undefined) {
+      setSavingsTarget(Number(settings.default_savings_goal));
+    }
+  }, [settings, targetTouched]);
   const [requireConfirm, setRequireConfirm] = useState(true);
   const [running, setRunning] = useState(false);
   const [approving, setApproving] = useState(false);
@@ -169,7 +176,10 @@ export function InvestigatorPage({ refreshTick, onDataChanged }) {
                 min={0}
                 step={500}
                 value={savingsTarget}
-                onChange={(e) => setSavingsTarget(e.target.value)}
+                onChange={(e) => {
+                  setTargetTouched(true);
+                  setSavingsTarget(e.target.value);
+                }}
                 className="fintech-input font-mono"
               />
             </div>
