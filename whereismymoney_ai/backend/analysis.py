@@ -1,0 +1,36 @@
+"""Compatibility facade re-exporting ingestion and financial intelligence functions."""
+
+from backend.ingestion import (  # noqa: F401
+    AMT_COL_NAMES,
+    CATEGORY_COL_NAMES,
+    CREDIT_COL_NAMES,
+    DATE_COL_NAMES,
+    DEBIT_COL_NAMES,
+    DESC_COL_NAMES,
+    REF_COL_NAMES,
+    RULES,
+    STATUS_COL_NAMES,
+    TYPE_COL_NAMES,
+    StatementFormatError,
+    categorize,
+    find_col,
+    inspect_statement_file,
+    load_statement_file,
+    normalize_transactions,
+    normalize_transactions_with_report,
+    parse_pdf_transactions,
+)
+from backend.intelligence import (  # noqa: F401
+    DEFAULT_ESSENTIAL_CATEGORIES,
+    analyze_category_spending,
+    analyze_monthly_spending,
+    calculate_savings_opportunities,
+    compare_months,
+    compute_financial_health,
+    compute_overview_metrics,
+    detect_possible_duplicates,
+    detect_unusual_transactions,
+    filter_transactions_by_period,
+    identify_recurring_payments,
+    investigate,
+)

@@ -1,0 +1,33 @@
+date,description,amount,type,category
+2025-01-01,Monthly Salary,45000,credit,Income
+2025-01-02,Swiggy Food Order,420,debit,Food & Dining
+2025-01-04,Uber Ride,180,debit,Transport
+2025-01-05,Netflix Subscription,649,debit,Entertainment
+2025-01-08,Amazon Shopping,2200,debit,Shopping
+2025-01-10,Electricity Bill,1450,debit,Bills & Utilities
+2025-01-12,Swiggy Food Order,510,debit,Food & Dining
+2025-01-15,Spotify Subscription,119,debit,Entertainment
+2025-01-18,Pharmacy,380,debit,Health
+2025-01-20,Restaurant Dinner,1250,debit,Food & Dining
+2025-02-01,Monthly Salary,45000,credit,Income
+2025-02-02,Swiggy Food Order,690,debit,Food & Dining
+2025-02-04,Uber Ride,220,debit,Transport
+2025-02-05,Netflix Subscription,649,debit,Entertainment
+2025-02-08,Amazon Shopping,5200,debit,Shopping
+2025-02-10,Electricity Bill,1520,debit,Bills & Utilities
+2025-02-12,Swiggy Food Order,740,debit,Food & Dining
+2025-02-15,Spotify Subscription,119,debit,Entertainment
+2025-02-18,Pharmacy,420,debit,Health
+2025-02-20,Restaurant Dinner,1800,debit,Food & Dining
+2025-03-01,Monthly Salary,45000,credit,Income
+2025-03-02,Swiggy Food Order,950,debit,Food & Dining
+2025-03-04,Uber Ride,250,debit,Transport
+2025-03-05,Netflix Subscription,649,debit,Entertainment
+2025-03-08,Amazon Shopping,7800,debit,Shopping
+2025-03-10,Electricity Bill,1580,debit,Bills & Utilities
+2025-03-12,Swiggy Food Order,1100,debit,Food & Dining
+2025-03-15,Spotify Subscription,119,debit,Entertainment
+2025-03-18,Pharmacy,510,debit,Health
+2025-03-20,Restaurant Dinner,2100,debit,Food & Dining
+2025-03-22,Duplicate UPI Payment Test,5000,debit,Other
+2025-03-22,Duplicate UPI Payment Test,5000,debit,Other
