@@ -9,9 +9,26 @@ import { MetricSkeleton, TableSkeleton } from '../components/Skeleton';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorBanner } from '../components/ErrorBanner';
 
+const CADENCE_ANNUAL_MULTIPLIERS = {
+  Weekly: 52,
+  Biweekly: 26,
+  'Bi-weekly': 26,
+  Monthly: 12,
+  Quarterly: 4,
+  Annual: 1,
+};
+
+function estimateAnnualSubscription(item) {
+  if (typeof item.annualized_amount === 'number' && !Number.isNaN(item.annualized_amount)) {
+    return item.annualized_amount;
+  }
+  const mult = CADENCE_ANNUAL_MULTIPLIERS[item.cadence] || 0;
+  return Number(item.average_amount || 0) * mult;
+}
+
 export function SubscriptionsPage({ refreshTick, onDataChanged }) {
   const { showToast } = useToast();
-  const { data: txns } = useApiData(getTransactions, [refreshTick]);
+  const { data: txns, loading: txLoading } = useApiData(getTransactions, [refreshTick]);
   const { data, loading, error, refresh } = useApiData(getRecurringPayments, [refreshTick]);
   const [filter, setFilter] = useState('All');
   const [savingKey, setSavingKey] = useState(null);
@@ -29,6 +46,7 @@ export function SubscriptionsPage({ refreshTick, onDataChanged }) {
   const p2p = items.filter((i) => i.classification === 'Repeated P2P Transfer');
 
   const subCycleTotal = subs.reduce((acc, s) => acc + Number(s.average_amount || 0), 0);
+  const subAnnualTotal = subs.reduce((acc, s) => acc + estimateAnnualSubscription(s), 0);
   const billCycleTotal = bills.reduce((acc, b) => acc + Number(b.average_amount || 0), 0);
 
   const handleAddReminder = async (item) => {
@@ -51,7 +69,7 @@ export function SubscriptionsPage({ refreshTick, onDataChanged }) {
   };
 
   if (error) return <ErrorBanner message={error} onRetry={refresh} />;
-  if (loading) {
+  if (loading || txLoading) {
     return (
       <div className="space-y-6">
         <MetricSkeleton count={4} />
@@ -87,8 +105,9 @@ export function SubscriptionsPage({ refreshTick, onDataChanged }) {
         />
         <KpiCard
           title="Est. Annual Subscriptions"
-          value={formatInr(subCycleTotal * 12)}
+          value={formatInr(subAnnualTotal)}
           iconTone="violet"
+          subtitle="Cadence-adjusted projection"
         />
       </div>
 

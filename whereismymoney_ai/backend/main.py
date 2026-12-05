@@ -29,20 +29,22 @@ _fastapi_kwargs: dict = {
 if "telemetry" in inspect.signature(FastAPI.__init__).parameters:
     _fastapi_kwargs["telemetry"] = {"tracing": False, "metrics": False, "logs": False}
 
+def get_cors_middleware_options() -> dict:
+    """Build environment-aware CORS configuration (restrictive in production)."""
+    opts: dict = {
+        "allow_origins": config.get_cors_origins(),
+        "allow_credentials": True,
+        "allow_methods": ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        "allow_headers": ["Authorization", "Content-Type", "X-CSRF-Token"],
+    }
+    origin_regex = config.get_cors_origin_regex()
+    if origin_regex:
+        opts["allow_origin_regex"] = origin_regex
+    return opts
+
+
 app = FastAPI(**_fastapi_kwargs)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-    ],
-    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app.add_middleware(CORSMiddleware, **get_cors_middleware_options())
 
 
 @app.get("/health")

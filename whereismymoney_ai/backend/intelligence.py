@@ -3,6 +3,7 @@ from __future__ import annotations
 from difflib import SequenceMatcher
 import re
 from typing import Any
+import unicodedata
 
 import numpy as np
 import pandas as pd
@@ -10,11 +11,52 @@ import pandas as pd
 DEFAULT_ESSENTIAL_CATEGORIES = {
     "Bills & Utilities",
     "Health",
+    "Medical",
     "Transport",
     "Groceries",
     "Rent",
     "Education",
 }
+
+_CADENCE_ANNUAL_MULTIPLIERS = {
+    "Weekly": 52,
+    "Biweekly": 26,
+    "Monthly": 12,
+    "Quarterly": 4,
+    "Annual": 1,
+}
+
+_DECORATIVE_PUNCT = {"#", "-", "–", "—", "·", "•", ":", "/"}
+
+
+def normalize_category_name(category: Any) -> str:
+    """Strip leading/trailing emojis, hashtags, and decorative prefixes while preserving category text."""
+    text = str(category or "").strip()
+    if not text:
+        return "Other"
+
+    def _is_decorative(ch: str) -> bool:
+        if ch.isspace() or ch in _DECORATIVE_PUNCT:
+            return True
+        cat = unicodedata.category(ch)
+        return cat[0] in {"S", "C", "M"}
+
+    start = 0
+    while start < len(text) and _is_decorative(text[start]):
+        start += 1
+    end = len(text)
+    while end > start and _is_decorative(text[end - 1]):
+        end -= 1
+
+    cleaned = " ".join(text[start:end].split())
+    return cleaned or "Other"
+
+
+def _pct_change(prev_val: float, curr_val: float) -> float:
+    """Compute percentage change consistently across zero and non-zero baselines."""
+    if prev_val > 0:
+        return round((curr_val - prev_val) / prev_val * 100.0, 1)
+    return 100.0 if curr_val > 0 else 0.0
 
 _SUBSCRIPTION_KEYWORDS = {
     "netflix",
@@ -78,7 +120,7 @@ def _to_df(rows: list[dict[str, Any]]) -> pd.DataFrame:
     df = df.dropna(subset=["date"]).copy()
     df["amount"] = pd.to_numeric(df["amount"], errors="coerce").fillna(0.0).abs()
     df["direction"] = df["direction"].fillna("expense").astype(str).str.lower()
-    df["category"] = df["category"].fillna("Other").astype(str)
+    df["category"] = df["category"].fillna("Other").apply(normalize_category_name)
     df["merchant"] = df["merchant"].fillna("Unknown").astype(str)
     df["description"] = df["description"].fillna("").astype(str)
     if "reference_number" not in df.columns:
@@ -171,6 +213,8 @@ def _cadence_label(median_days: float, count: int) -> tuple[str, float]:
         return "Monthly", 0.95
     if 80 <= median_days <= 100:
         return "Quarterly", 0.85
+    if 330 <= median_days <= 395:
+        return "Annual", 0.85
     return "Irregular", 0.4
 
 
@@ -222,7 +266,7 @@ def identify_recurring_payments(rows: list[dict[str, Any]]) -> list[dict[str, An
             classification = "Likely Subscription"
         elif is_bill_kw and (cadence != "Same-Day / Burst"):
             classification = "Recurring Bill"
-        elif cadence in {"Monthly", "Weekly", "Biweekly", "Quarterly"} and amount_consistency >= 0.85 and not is_p2p_kw:
+        elif cadence in {"Monthly", "Weekly", "Biweekly", "Quarterly", "Annual"} and amount_consistency >= 0.85 and not is_p2p_kw:
             classification = "Likely Subscription"
         elif is_p2p_kw and not is_sub_kw and not is_bill_kw:
             classification = "Repeated P2P Transfer"
@@ -257,6 +301,8 @@ def identify_recurring_payments(rows: list[dict[str, Any]]) -> list[dict[str, An
             + (f", ~every {median_interval:.0f} days" if median_interval > 0 else "")
             + ")."
         )
+        annual_mult = _CADENCE_ANNUAL_MULTIPLIERS.get(cadence, 0)
+        annualized_amt = round(avg_amt * annual_mult, 2) if annual_mult else 0.0
         results.append(
             {
                 "merchant": display_merchant,
@@ -264,6 +310,7 @@ def identify_recurring_payments(rows: list[dict[str, Any]]) -> list[dict[str, An
                 "cadence": cadence,
                 "payments": int(len(grp_sorted)),
                 "average_amount": round(avg_amt, 2),
+                "annualized_amount": annualized_amt,
                 "total_spent": round(float(sum(amounts)), 2),
                 "avg_interval_days": round(median_interval, 1),
                 "amount_consistency": round(amount_consistency, 2),
@@ -491,7 +538,7 @@ def compare_months(
     curr_inc = float(curr_df.loc[curr_df["direction"] == "income", "amount"].sum())
 
     exp_delta = curr_exp - prev_exp
-    exp_pct = (exp_delta / prev_exp * 100.0) if prev_exp > 0 else 0.0
+    exp_pct = _pct_change(prev_exp, curr_exp)
 
     prev_cats = prev_df[prev_df["direction"] == "expense"].groupby("category")["amount"].sum().to_dict()
     curr_cats = curr_df[curr_df["direction"] == "expense"].groupby("category")["amount"].sum().to_dict()
@@ -502,14 +549,14 @@ def compare_months(
         p_val = float(prev_cats.get(cat, 0.0))
         c_val = float(curr_cats.get(cat, 0.0))
         delta = c_val - p_val
-        pct = (delta / p_val * 100.0) if p_val > 0 else (100.0 if c_val > 0 else 0.0)
+        pct = _pct_change(p_val, c_val)
         drivers.append(
             {
                 "category": cat,
                 "previous_amount": round(p_val, 2),
                 "current_amount": round(c_val, 2),
                 "delta": round(delta, 2),
-                "delta_pct": round(pct, 1),
+                "delta_pct": pct,
             }
         )
 
@@ -539,26 +586,29 @@ def analyze_category_spending(
     if not rows:
         return []
     df = _to_df(rows)
+    df["month"] = df["date"].dt.to_period("M").astype(str)
+    all_months = sorted(df["month"].unique().tolist())
     exp = df[df["direction"] == "expense"].copy()
     if exp.empty:
         return []
 
-    essentials = set(essential_categories or DEFAULT_ESSENTIAL_CATEGORIES)
-    exp["month"] = exp["date"].dt.to_period("M").astype(str)
-    months = sorted(exp["month"].unique().tolist())
-    n_months = max(1, len(months))
+    essentials = {
+        normalize_category_name(c).lower()
+        for c in (essential_categories if essential_categories is not None else DEFAULT_ESSENTIAL_CATEGORIES)
+    }
+    n_months = max(1, len(all_months))
     total_exp = float(exp["amount"].sum())
 
     cat_rows: list[dict[str, Any]] = []
     for cat, grp in exp.groupby("category"):
         amt = float(grp["amount"].sum())
         share = (amt / total_exp * 100.0) if total_exp > 0 else 0.0
-        kind = "Essential" if str(cat) in essentials else "Discretionary"
+        kind = "Essential" if normalize_category_name(cat).lower() in essentials else "Discretionary"
         trend_pct = 0.0
-        if len(months) >= 2:
-            prev_v = float(grp.loc[grp["month"] == months[-2], "amount"].sum())
-            curr_v = float(grp.loc[grp["month"] == months[-1], "amount"].sum())
-            trend_pct = ((curr_v - prev_v) / prev_v * 100.0) if prev_v > 0 else (100.0 if curr_v > 0 else 0.0)
+        if len(all_months) >= 2:
+            prev_v = float(grp.loc[grp["month"] == all_months[-2], "amount"].sum())
+            curr_v = float(grp.loc[grp["month"] == all_months[-1], "amount"].sum())
+            trend_pct = _pct_change(prev_v, curr_v)
         cat_rows.append(
             {
                 "category": str(cat),
@@ -567,7 +617,7 @@ def analyze_category_spending(
                 "share_pct": round(share, 1),
                 "count": int(len(grp)),
                 "category_type": kind,
-                "mom_change_pct": round(trend_pct, 1),
+                "mom_change_pct": trend_pct,
             }
         )
 
@@ -600,7 +650,7 @@ def calculate_savings_opportunities(
     recurring = identify_recurring_payments(rows)
     likely_subs = [r for r in recurring if r["classification"] == "Likely Subscription"]
 
-    budget_map = {str(b["category"]).lower(): float(b["monthly_limit"]) for b in (budgets or [])}
+    budget_map = {normalize_category_name(b["category"]).lower(): float(b["monthly_limit"]) for b in (budgets or [])}
 
     # Prioritize Discretionary & rising categories before Essential ones
     def _priority_key(c: dict[str, Any]) -> tuple[int, float, float]:
@@ -626,9 +676,9 @@ def calculate_savings_opportunities(
             # Category is already within user's existing budget; apply minimal reduction unless needed
             max_pct = min(max_pct, 0.05)
 
-        candidate_cut = min(m_avg * max_pct, remaining)
-        if candidate_cut >= 50 or (candidate_cut > 0 and remaining == candidate_cut):
-            suggested_limit = round(max(1.0, m_avg - candidate_cut), 2)
+        candidate_cut = round(min(m_avg * max_pct, remaining), 2)
+        if candidate_cut > 0:
+            suggested_limit = round(max(0.01, m_avg - candidate_cut), 2)
             reason_parts = [
                 f"{item['category_type']} spend averaging ₹{m_avg:,.0f}/mo"
             ]
@@ -641,13 +691,13 @@ def calculate_savings_opportunities(
                     "category": item["category"],
                     "category_type": item["category_type"],
                     "current_monthly_avg": round(m_avg, 2),
-                    "monthly_reduction_target": round(candidate_cut, 2),
+                    "monthly_reduction_target": candidate_cut,
                     "suggested_monthly_budget": suggested_limit,
                     "priority": "High" if is_disc and item["mom_change_pct"] > 5 else ("Medium" if is_disc else "Low"),
                     "basis": "; ".join(reason_parts) + " (recommendation for review).",
                 }
             )
-            remaining -= candidate_cut
+            remaining = round(max(0.0, remaining - candidate_cut), 2)
 
     sub_potential = round(sum(s["average_amount"] for s in likely_subs), 2)
     return {

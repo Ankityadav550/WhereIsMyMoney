@@ -42,15 +42,68 @@ class AgentState(TypedDict, total=False):
     status: str
 
 
+_CURRENCY_PREFIX_RE = re.compile(r"(?:₹|rs\.?|inr)\s*(\d[\d,]*(?:\.\d+)?)\b", re.IGNORECASE)
+_CURRENCY_SUFFIX_RE = re.compile(r"\b(\d[\d,]*(?:\.\d+)?)\s*(?:₹|rs\.?|inr)\b", re.IGNORECASE)
+_ACTION_NUM_RE = re.compile(
+    r"\b(?:save|saving|savings|target|cut|reduce|budget|limit)\s+(?:of|by|to|around|about|approx\.?)?\s*(\d[\d,]*(?:\.\d+)?)\b(?!\s*(?:%|percent|months?|mos?|days?|weeks?|wks?|years?|yrs?|hours?|hrs?|transactions?|txns?|items?|times?)\b)",
+    re.IGNORECASE,
+)
+_PLAIN_NUM_RE = re.compile(r"\b(\d[\d,]*(?:\.\d+)?)\b")
+_UNIT_AFTER_RE = re.compile(
+    r"^\s*(?:%|percent|months?|mos?|days?|weeks?|wks?|years?|yrs?|hours?|hrs?|transactions?|txns?|items?|times?)\b",
+    re.IGNORECASE,
+)
+_PERIOD_BEFORE_RE = re.compile(r"\b(?:last|past|next|over|in|for|top)\s+$", re.IGNORECASE)
+_GOAL_KEYWORDS = ("save", "saving", "savings", "target", "cut", "reduce", "budget", "limit", "₹", "rs", "inr")
+_ACTION_KEYWORDS = ("save", "saving", "savings", "target", "cut", "reduce", "budget", "limit")
+
+
+def _parse_pos_float(raw: str) -> float | None:
+    try:
+        val = float(raw.replace(",", ""))
+        return val if val > 0 else None
+    except ValueError:
+        return None
+
+
 def _extract_goal_amount(goal: str, default_amount: float) -> float:
-    m = re.search(r"(?:₹|rs\.?|inr)?\s*(\d[\d,]*(?:\.\d+)?)\b", goal or "", re.IGNORECASE)
-    if m and any(w in goal.lower() for w in ("save", "target", "cut", "reduce", "budget", "₹", "rs", "inr")):
-        try:
-            val = float(m.group(1).replace(",", ""))
-            if val > 0:
+    """Extract an intended currency or savings-target number while ignoring unrelated durations/counts."""
+    text = goal or ""
+    low = text.lower()
+
+    currency_matches: list[tuple[int, float]] = []
+    for pattern in (_CURRENCY_PREFIX_RE, _CURRENCY_SUFFIX_RE):
+        for m in pattern.finditer(text):
+            val = _parse_pos_float(m.group(1))
+            if val is not None:
+                currency_matches.append((m.start(), val))
+
+    if currency_matches:
+        currency_matches.sort(key=lambda item: item[0])
+        for pos, val in currency_matches:
+            context_before = low[max(0, pos - 40) : pos]
+            if any(kw in context_before for kw in _ACTION_KEYWORDS):
                 return val
-        except ValueError:
-            pass
+        return currency_matches[0][1]
+
+    if not any(w in low for w in _GOAL_KEYWORDS):
+        return float(default_amount)
+
+    act_m = _ACTION_NUM_RE.search(text)
+    if act_m:
+        val = _parse_pos_float(act_m.group(1))
+        if val is not None:
+            return val
+
+    for m in _PLAIN_NUM_RE.finditer(text):
+        after = text[m.end() :]
+        before = text[max(0, m.start() - 16) : m.start()]
+        if _UNIT_AFTER_RE.match(after) or _PERIOD_BEFORE_RE.search(before):
+            continue
+        val = _parse_pos_float(m.group(1))
+        if val is not None:
+            return val
+
     return float(default_amount)
 
 
@@ -277,6 +330,14 @@ def _run_selected_tools_node(state: AgentState) -> dict[str, Any]:
             selected, trace, outputs = _plan_and_run_tools_with_groq(goal, savings_goal, tx_summary)
             if selected:
                 mode = "groq_tool_calling"
+            else:
+                errors.append(
+                    {
+                        "stage": "tool_selection",
+                        "error": f"Groq model '{config.get_groq_model()}' returned no tool calls.",
+                        "recovery": "Automatically fell back to deterministic goal-aware tool selector.",
+                    }
+                )
         except Exception as exc:
             logger.warning("Groq tool-calling failed, falling back to deterministic planner: %s", exc)
             errors.append(
@@ -567,6 +628,7 @@ def _synthesize_explanation_node(state: AgentState) -> dict[str, Any]:
         )
     msg = "\n".join(fallback_lines)
 
+    errors = list(state.get("errors") or [])
     if config.has_groq_api_key():
         try:
             from groq import Groq
@@ -601,10 +663,25 @@ def _synthesize_explanation_node(state: AgentState) -> dict[str, Any]:
             content = (res.choices[0].message.content or "").strip()
             if content:
                 msg = content
+            else:
+                errors.append(
+                    {
+                        "stage": "explanation_synthesis",
+                        "error": f"Groq model '{config.get_groq_model()}' returned an empty explanation.",
+                        "recovery": "Used deterministic verified summary.",
+                    }
+                )
         except Exception as exc:
             logger.warning("Groq explanation synthesis failed, using deterministic summary: %s", exc)
+            errors.append(
+                {
+                    "stage": "explanation_synthesis",
+                    "error": str(exc),
+                    "recovery": "Used deterministic verified summary.",
+                }
+            )
 
-    return {"explanation": msg, "status": status}
+    return {"explanation": msg, "status": status, "errors": errors}
 
 
 def _route_after_plan(state: AgentState) -> str:

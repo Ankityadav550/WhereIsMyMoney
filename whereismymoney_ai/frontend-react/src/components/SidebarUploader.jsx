@@ -1,13 +1,30 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Upload, FileSpreadsheet, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
-import { inspectStatement, uploadStatement } from '../services/api';
+import { getSettings, inspectStatement, uploadStatement } from '../services/api';
 import { extractApiError, formatInr } from '../utils/format';
 import { useToast } from '../context/ToastContext';
 
-export function SidebarUploader({ onImported }) {
+export function SidebarUploader({ refreshTick = 0, onImported }) {
   const { showToast } = useToast();
   const [file, setFile] = useState(null);
   const [mode, setMode] = useState('replace');
+  const [modeTouched, setModeTouched] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    getSettings()
+      .then((s) => {
+        if (active && !modeTouched && (s?.import_mode === 'replace' || s?.import_mode === 'append')) {
+          setMode(s.import_mode);
+        }
+      })
+      .catch(() => {
+        // Keep default mode if settings cannot be fetched yet
+      });
+    return () => {
+      active = false;
+    };
+  }, [refreshTick, modeTouched]);
   const [uploading, setUploading] = useState(false);
   const [summary, setSummary] = useState(null);
   const [errorInfo, setErrorInfo] = useState(null);
@@ -128,7 +145,10 @@ export function SidebarUploader({ onImported }) {
       <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-canvas p-1 text-xs">
         <button
           type="button"
-          onClick={() => setMode('replace')}
+          onClick={() => {
+            setModeTouched(true);
+            setMode('replace');
+          }}
           className={`rounded-lg py-1.5 font-medium transition ${
             mode === 'replace' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-slate-200'
           }`}
@@ -137,7 +157,10 @@ export function SidebarUploader({ onImported }) {
         </button>
         <button
           type="button"
-          onClick={() => setMode('append')}
+          onClick={() => {
+            setModeTouched(true);
+            setMode('append');
+          }}
           className={`rounded-lg py-1.5 font-medium transition ${
             mode === 'append' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-slate-200'
           }`}

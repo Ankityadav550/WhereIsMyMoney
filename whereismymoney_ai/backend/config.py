@@ -70,7 +70,43 @@ def get_demo_account_email() -> str:
 
 
 def get_demo_account_password() -> str:
-    return (os.getenv("DEMO_ACCOUNT_PASSWORD") or "DemoPass@123").strip()
+    env_pw = (os.getenv("DEMO_ACCOUNT_PASSWORD") or "").strip()
+    if env_pw:
+        return env_pw
+    if not is_development():
+        raise RuntimeError(
+            "DEMO_ACCOUNT_PASSWORD must be explicitly configured when migrating or seeding in production."
+        )
+    return "DemoPass@123"
+
+
+def get_max_upload_bytes() -> int:
+    load_dotenv(override=False)
+    try:
+        mb = max(1, int(os.getenv("MAX_UPLOAD_SIZE_MB", "10")))
+    except ValueError:
+        mb = 10
+    return mb * 1024 * 1024
+
+
+def get_cors_origins() -> list[str]:
+    load_dotenv(override=False)
+    raw = (os.getenv("CORS_ALLOWED_ORIGINS") or "").strip()
+    if raw:
+        return [o.strip().rstrip("/") for o in raw.split(",") if o.strip()]
+    if is_development():
+        return [
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+        ]
+    return []
+
+
+def get_cors_origin_regex() -> str | None:
+    load_dotenv(override=False)
+    return r"https?://(localhost|127\.0\.0\.1)(:\d+)?" if is_development() else None
 
 
 def get_groq_api_key() -> str:
@@ -87,4 +123,4 @@ def has_groq_api_key() -> bool:
 def get_groq_model() -> str:
     """Return the configured Groq model name."""
     load_dotenv(override=False)
-    return (os.getenv("GROQ_MODEL") or "llama-3.3-70b-versatile").strip()
+    return (os.getenv("GROQ_MODEL") or "openai/gpt-oss-120b").strip()

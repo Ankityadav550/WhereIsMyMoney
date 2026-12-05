@@ -20,6 +20,20 @@ logger = config.get_logger("whereismymoney.transactions")
 router = APIRouter(tags=["Transactions"])
 
 
+async def _read_bounded_upload(file: UploadFile) -> bytes:
+    max_bytes = config.get_max_upload_bytes()
+    raw = await file.read(max_bytes + 1)
+    if len(raw) > max_bytes:
+        max_mb = max(1, max_bytes // (1024 * 1024))
+        raise HTTPException(
+            status_code=413,
+            detail=f"Uploaded file exceeds the {max_mb} MB size limit.",
+        )
+    if not raw:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+    return raw
+
+
 @router.post("/transactions/inspect")
 async def inspect_upload(
     file: UploadFile = File(...),
@@ -28,8 +42,10 @@ async def inspect_upload(
 ) -> dict[str, Any]:
     _ = current_user
     try:
-        raw = await file.read()
+        raw = await _read_bounded_upload(file)
         return inspect_statement_file(raw, file.filename or "", sheet_name=sheet_name or None)
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -44,7 +60,7 @@ async def upload(
 ) -> Any:
     uid = int(current_user["id"])
     try:
-        raw = await file.read()
+        raw = await _read_bounded_upload(file)
         parsed_mapping = json.loads(mapping) if mapping else None
         df, file_kind, sheets, selected_sheet = load_statement_file(
             raw, file.filename or "", sheet_name=sheet_name or None
@@ -118,6 +134,8 @@ async def upload(
                 "preview_rows": exc.preview_rows,
             },
         )
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.warning("Statement upload failed for user %s: %s", uid, exc)
         raise HTTPException(status_code=400, detail=str(exc)) from exc

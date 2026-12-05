@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
 import hashlib
 import re
 import secrets
+import threading
+import time
 from typing import Any
 
 from argon2 import PasswordHasher
@@ -94,3 +97,46 @@ def decode_access_token(token: str) -> dict[str, Any]:
     if payload.get("type") != "access" or not payload.get("sub"):
         raise ValueError("Invalid token claims.")
     return payload
+
+
+class RateLimitExceeded(Exception):
+    """Raised when an auth endpoint exceeds its configured request quota."""
+
+    def __init__(self, retry_after: int) -> None:
+        self.retry_after = max(1, int(retry_after))
+        super().__init__(f"Too many requests. Please try again in {self.retry_after}s.")
+
+
+class InMemoryRateLimiter:
+    """Thread-safe sliding-window rate limiter keyed by endpoint and client identifier."""
+
+    def __init__(self) -> None:
+        self._hits: dict[str, deque[float]] = defaultdict(deque)
+        self._lock = threading.Lock()
+
+    def check(self, key: str, max_requests: int, window_seconds: int) -> None:
+        now = time.monotonic()
+        cutoff = now - window_seconds
+        with self._lock:
+            q = self._hits[key]
+            while q and q[0] <= cutoff:
+                q.popleft()
+            if len(q) >= max_requests:
+                retry_after = int(max(1.0, window_seconds - (now - q[0])))
+                raise RateLimitExceeded(retry_after)
+            q.append(now)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._hits.clear()
+
+
+_RATE_LIMITER = InMemoryRateLimiter()
+
+
+def enforce_rate_limit(key: str, max_requests: int, window_seconds: int) -> None:
+    _RATE_LIMITER.check(key, max_requests=max_requests, window_seconds=window_seconds)
+
+
+def reset_rate_limits() -> None:
+    _RATE_LIMITER.clear()

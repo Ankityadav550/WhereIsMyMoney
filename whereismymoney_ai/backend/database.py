@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import secrets
 import shutil
 import sqlite3
 from typing import Any, Iterator
@@ -16,6 +17,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from backend import config, security
+from backend.intelligence import DEFAULT_ESSENTIAL_CATEGORIES, normalize_category_name
 from backend.models import (
     ActionLog,
     AgentRun,
@@ -131,10 +133,18 @@ def _ensure_demo_user(session: Session) -> User:
     user = session.scalar(select(User).where(func.lower(User.email) == email))
     if user:
         return user
+    try:
+        raw_pw = config.get_demo_account_password()
+    except RuntimeError:
+        raw_pw = secrets.token_urlsafe(32)
+        logger.warning(
+            "DEMO_ACCOUNT_PASSWORD is not set in production; created locked legacy account '%s' with a random unshared password.",
+            email,
+        )
     user = User(
         full_name="Demo Account (Legacy Data)",
         email=email,
-        password_hash=security.hash_password(config.get_demo_account_password()),
+        password_hash=security.hash_password(raw_pw),
         is_active=True,
         is_demo=True,
     )
@@ -282,6 +292,30 @@ def init_db() -> None:
         c.commit()
 
     Base.metadata.create_all(engine)
+    _normalize_existing_categories_safely()
+
+
+def _normalize_existing_categories_safely() -> None:
+    """Idempotently normalize emoji/# prefixes in stored categories without deleting rows."""
+    with get_session() as session:
+        tx_rows = session.scalars(select(Transaction)).all()
+        for tx in tx_rows:
+            norm = normalize_category_name(tx.category)
+            if norm != tx.category:
+                tx.category = norm
+
+        budget_rows = session.scalars(select(Budget)).all()
+        existing_by_user: dict[int, set[str]] = {}
+        for b in budget_rows:
+            existing_by_user.setdefault(b.user_id, set()).add(b.category.strip().lower())
+        for b in budget_rows:
+            norm = normalize_category_name(b.category)
+            if norm != b.category:
+                user_cats = existing_by_user[b.user_id]
+                if norm.lower() not in user_cats:
+                    user_cats.discard(b.category.strip().lower())
+                    user_cats.add(norm.lower())
+                    b.category = norm
 
 
 # ---------------------------------------------------------------------------
@@ -564,18 +598,19 @@ def get_transactions(user_id: int) -> list[dict[str, Any]]:
 
 
 def update_transaction_category(tx_id: int, category: str, user_id: int) -> bool:
+    clean_cat = normalize_category_name(category)
     with get_session() as session:
         tx = session.scalar(
             select(Transaction).where(Transaction.id == tx_id, Transaction.user_id == user_id)
         )
         if not tx:
             return False
-        tx.category = category.strip()
+        tx.category = clean_cat
         return True
 
 
 def create_budget(category: str, limit: float, user_id: int) -> int:
-    clean_cat = category.strip()
+    clean_cat = normalize_category_name(category)
     with get_session() as session:
         existing = session.scalar(
             select(Budget).where(
@@ -872,36 +907,64 @@ def verify_record_exists(table: str, record_id: int, user_id: int) -> dict[str, 
         return _model_to_dict(row) if row else None
 
 
+ALLOWED_SETTINGS_KEYS = {
+    "default_savings_goal",
+    "import_mode",
+    "essential_categories",
+    "currency_symbol",
+}
+
+
+def _dedupe_categories(cats: list[Any]) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for raw in cats:
+        norm = normalize_category_name(raw)
+        key = norm.lower()
+        if key not in seen:
+            seen.add(key)
+            out.append(norm)
+    return out
+
+
 def get_settings(user_id: int) -> dict[str, Any]:
     defaults: dict[str, Any] = {
         "default_savings_goal": 3000.0,
         "import_mode": "replace",
         "currency_symbol": "₹",
-        "essential_categories": [
-            "Bills & Utilities",
-            "Health",
-            "Transport",
-            "Groceries",
-            "Rent",
-            "Education",
-        ],
+        "essential_categories": sorted(DEFAULT_ESSENTIAL_CATEGORIES),
     }
     with get_session() as session:
         rows = session.scalars(
             select(UserSetting).where(UserSetting.user_id == user_id)
         ).all()
         for r in rows:
+            if r.key not in ALLOWED_SETTINGS_KEYS:
+                continue
             try:
-                defaults[r.key] = json.loads(r.value)
+                val = json.loads(r.value)
             except Exception:
-                defaults[r.key] = r.value
+                val = r.value
+            if r.key == "essential_categories" and isinstance(val, list):
+                val = _dedupe_categories(val)
+            defaults[r.key] = val
     return defaults
 
 
 def update_settings(updates: dict[str, Any], user_id: int) -> dict[str, Any]:
+    invalid = set(updates.keys()) - ALLOWED_SETTINGS_KEYS
+    if invalid:
+        raise ValueError(f"Unsupported settings key(s): {', '.join(sorted(invalid))}")
+    sanitized: dict[str, Any] = {}
+    for k, v in updates.items():
+        if k == "essential_categories" and isinstance(v, list):
+            sanitized[k] = _dedupe_categories(v)
+        else:
+            sanitized[k] = v
+
     now_str = datetime.now(timezone.utc).isoformat()
     with get_session() as session:
-        for k, v in updates.items():
+        for k, v in sanitized.items():
             existing = session.scalar(
                 select(UserSetting).where(
                     UserSetting.user_id == user_id, UserSetting.key == k

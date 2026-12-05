@@ -206,3 +206,104 @@ def test_append_mode_duplicate_import_prevention_and_goals_api(tmp_path, monkeyp
 
     assert client.put("/settings", json={"default_savings_goal": 4000}, headers=headers).status_code == 200
     assert client.get("/settings", headers=headers).json()["default_savings_goal"] == 4000.0
+
+
+def test_extract_goal_amount_multiple_numbers_and_currencies():
+    assert agent._extract_goal_amount("Help me save ₹3,000", 2000.0) == 3000.0
+    assert agent._extract_goal_amount("Investigate last 3 months and help me save ₹3,000.", 2000.0) == 3000.0
+    assert agent._extract_goal_amount("Cut 15% over 6 months to save Rs. 4,500.75", 2000.0) == 4500.75
+    assert agent._extract_goal_amount("Reduce spending by 1,250 INR across 2 weeks", 2000.0) == 1250.0
+    assert agent._extract_goal_amount("Save 2500 over 3 months", 2000.0) == 2500.0
+    assert agent._extract_goal_amount("Analyze my last 3 months and 2 weeks of spending", 2000.0) == 2000.0
+
+
+def test_recurring_annual_estimates_across_cadences():
+    rows = [
+        # Weekly (7d): ₹200 * 52 = ₹10,400
+        {"date": "2025-01-01", "description": "Weekly Gym Class", "merchant": "GymPass", "amount": 200.0, "direction": "expense", "category": "Health"},
+        {"date": "2025-01-08", "description": "Weekly Gym Class", "merchant": "GymPass", "amount": 200.0, "direction": "expense", "category": "Health"},
+        # Biweekly (14d): ₹500 * 26 = ₹13,000
+        {"date": "2025-01-01", "description": "Biweekly Box", "merchant": "MealBox", "amount": 500.0, "direction": "expense", "category": "Food & Dining"},
+        {"date": "2025-01-15", "description": "Biweekly Box", "merchant": "MealBox", "amount": 500.0, "direction": "expense", "category": "Food & Dining"},
+        # Quarterly (90d): ₹1,500 * 4 = ₹6,000
+        {"date": "2025-01-01", "description": "Quarterly App Plan", "merchant": "CloudPro", "amount": 1500.0, "direction": "expense", "category": "Entertainment"},
+        {"date": "2025-04-01", "description": "Quarterly App Plan", "merchant": "CloudPro", "amount": 1500.0, "direction": "expense", "category": "Entertainment"},
+        # Annual (365d): ₹2,400 * 1 = ₹2,400
+        {"date": "2024-01-10", "description": "Annual Prime Membership", "merchant": "PrimeAnnual", "amount": 2400.0, "direction": "expense", "category": "Entertainment"},
+        {"date": "2025-01-09", "description": "Annual Prime Membership", "merchant": "PrimeAnnual", "amount": 2400.0, "direction": "expense", "category": "Entertainment"},
+    ]
+    rec = {r["merchant"]: r for r in intel.identify_recurring_payments(rows)}
+    assert rec["GymPass"]["cadence"] == "Weekly"
+    assert rec["GymPass"]["annualized_amount"] == 10400.0
+    assert rec["MealBox"]["cadence"] == "Biweekly"
+    assert rec["MealBox"]["annualized_amount"] == 13000.0
+    assert rec["CloudPro"]["cadence"] == "Quarterly"
+    assert rec["CloudPro"]["annualized_amount"] == 6000.0
+    assert rec["PrimeAnnual"]["cadence"] == "Annual"
+    assert rec["PrimeAnnual"]["annualized_amount"] == 2400.0
+
+
+def test_zero_baseline_mom_income_only_months_and_small_savings_goal():
+    # Month 1 has income ONLY (0 expenses); Month 2 has income + ₹2,000 Shopping
+    rows = [
+        {"date": "2025-01-05", "description": "Monthly Salary", "merchant": "Salary", "amount": 50000.0, "direction": "income", "category": "Income"},
+        {"date": "2025-02-05", "description": "Monthly Salary", "merchant": "Salary", "amount": 50000.0, "direction": "income", "category": "Income"},
+        {"date": "2025-02-12", "description": "🛍 Shopping Mall", "merchant": "Mall", "amount": 2000.0, "direction": "expense", "category": "🛍 Shopping"},
+    ]
+    comp = intel.compare_months(rows)
+    assert comp["comparable"] is True
+    assert comp["previous_expense"] == 0.0
+    assert comp["current_expense"] == 2000.0
+    # Zero-baseline overall MoM must match category_deltas (+100.0%)
+    assert comp["expense_delta_pct"] == 100.0
+    assert comp["category_deltas"][0]["delta_pct"] == 100.0
+
+    # Income-only month (2 months total) -> category monthly average is 2000 / 2 = 1000.0
+    cats = intel.analyze_category_spending(rows)
+    assert len(cats) == 1
+    assert cats[0]["category"] == "Shopping"
+    assert cats[0]["monthly_average"] == 1000.0
+    assert cats[0]["mom_change_pct"] == 100.0
+
+    # Small savings goal (< ₹50) must still allocate cleanly
+    small_sav = intel.calculate_savings_opportunities(rows, savings_goal=30.0)
+    assert small_sav["unallocated_savings_goal"] == 0.0
+    assert len(small_sav["savings_suggestions"]) == 1
+    assert small_sav["savings_suggestions"][0]["monthly_reduction_target"] == 30.0
+
+
+def test_groq_config_default_and_transparent_failure_reporting(tmp_path, monkeypatch):
+    from backend import config
+
+    monkeypatch.delenv("GROQ_MODEL", raising=False)
+    assert config.get_groq_model() == "openai/gpt-oss-120b"
+
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "groq_err.db"))
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_fake_test_key")
+    db.init_db()
+    user = db.create_user("Groq Tester", "groqtest@example.com", security.hash_password("StrongPass@123"))
+    rows = _sample_multi_month_rows()
+    db.replace_transactions(rows, user["id"])
+
+    class _BoomClient:
+        def __init__(self, *args, **kwargs):
+            self.chat = self
+            self.completions = self
+
+        def create(self, *args, **kwargs):
+            raise RuntimeError("Simulated Groq API outage")
+
+    import groq
+
+    monkeypatch.setattr(groq, "Groq", _BoomClient)
+    out = agent.run_agent(
+        "Check for duplicates",
+        2000.0,
+        rows,
+        user_id=user["id"],
+        auto_execute=False,
+    )
+    assert out["mode"] == "deterministic"
+    stages = {e["stage"] for e in out["errors"]}
+    assert "tool_selection" in stages
+    assert "explanation_synthesis" in stages

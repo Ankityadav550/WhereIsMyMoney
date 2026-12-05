@@ -7,6 +7,7 @@ import {
   getBudgets,
   getReminders,
   getSavingsOpportunities,
+  getSettings,
   getTransactions,
   updateReminderStatus,
 } from '../services/api';
@@ -34,7 +35,12 @@ export function BudgetsPage({ refreshTick, onDataChanged }) {
   const { data: budgets, loading, error, refresh } = useApiData(getBudgets, [refreshTick]);
   const { data: reminders, refresh: refreshReminders } = useApiData(getReminders, [refreshTick]);
   const { data: txns } = useApiData(getTransactions, [refreshTick]);
-  const { data: savingsData } = useApiData(() => getSavingsOpportunities(3000), [refreshTick]);
+  const { data: settings } = useApiData(getSettings, [refreshTick]);
+  const defaultMonthlyGoal = Number(settings?.default_savings_goal ?? 3000);
+  const { data: savingsData } = useApiData(
+    () => getSavingsOpportunities(defaultMonthlyGoal),
+    [defaultMonthlyGoal, refreshTick]
+  );
 
   const [category, setCategory] = useState('Food & Dining');
   const [limit, setLimit] = useState(3000);
@@ -229,7 +235,8 @@ export function BudgetsPage({ refreshTick, onDataChanged }) {
         <div className="fintech-card p-5">
           <h3 className="mb-1 text-base font-semibold text-white">Suggested Spending Limits</h3>
           <p className="mb-4 text-xs text-slate-400">
-            Calculated from observed monthly category averages
+            Calculated from observed monthly category averages for your{' '}
+            {formatInr(defaultMonthlyGoal)} monthly savings target
           </p>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
             {savingsData.savings_suggestions.map((s) => (

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from typing import Any
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class InvestigationRequest(BaseModel):
@@ -56,10 +56,38 @@ class TransactionCategoryUpdate(BaseModel):
 
 
 class SettingsUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     default_savings_goal: float | None = Field(default=None, ge=0)
     import_mode: str | None = Field(default=None, pattern="^(replace|append)$")
     essential_categories: list[str] | None = None
+    currency_symbol: str | None = Field(default=None, min_length=1, max_length=5)
     extra: dict[str, Any] | None = None
+
+    @field_validator("essential_categories")
+    @classmethod
+    def _validate_essentials(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return None
+        if len(v) > 50:
+            raise ValueError("Too many essential categories (max 50).")
+        return [str(item).strip() for item in v if str(item).strip()]
+
+    @field_validator("extra")
+    @classmethod
+    def _validate_extra(cls, v: dict[str, Any] | None) -> dict[str, Any] | None:
+        if v is None:
+            return None
+        allowed_extra = {"currency_symbol"}
+        invalid = set(v.keys()) - allowed_extra
+        if invalid:
+            raise ValueError(f"Unsupported settings key(s): {', '.join(sorted(invalid))}")
+        if "currency_symbol" in v:
+            sym = str(v["currency_symbol"]).strip()
+            if not (1 <= len(sym) <= 5):
+                raise ValueError("currency_symbol must be 1 to 5 characters.")
+            return {"currency_symbol": sym}
+        return v
 
 
 class RegisterRequest(BaseModel):

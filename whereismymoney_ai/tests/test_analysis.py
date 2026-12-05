@@ -334,3 +334,100 @@ def test_upload_pdf_endpoint(tmp_path, monkeypatch):
     assert resp.json()["count"] == 2
     txns = client.get("/transactions", headers=headers).json()
     assert len(txns) == 2
+
+
+def test_emoji_category_normalization_on_import(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "emoji.db"))
+    db.init_db()
+    xlsx = _build_xlsx(
+        {
+            "Passbook": [
+                ["Date", "Transaction Details", "Debit", "Credit", "Tags"],
+                ["01-12-2026", "BigBasket Order", "1200", "", "🛒 Groceries"],
+                ["02-12-2026", "Apollo Pharmacy", "450", "", "🏥 Medical"],
+                ["03-12-2026", "Course Fee", "900", "", "📚 Education"],
+                ["04-12-2026", "Amazon Purchase", "600", "", "#🛍 Shopping"],
+            ]
+        }
+    )
+    client = TestClient(app)
+    headers, uid = _auth_headers(client, "emoji@example.com")
+    resp = client.post(
+        "/transactions/upload",
+        files={
+            "file": (
+                "paytm_emoji.xlsx",
+                xlsx,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+        headers=headers,
+    )
+    assert resp.status_code == 200
+    txns = db.get_transactions(uid)
+    cats = sorted(t["category"] for t in txns)
+    assert cats == ["Education", "Groceries", "Medical", "Shopping"]
+
+    ov = client.get("/analytics/overview", headers=headers).json()
+    by_cat = {c["category"]: c["category_type"] for c in ov["category_spending"]}
+    assert by_cat["Groceries"] == "Essential"
+    assert by_cat["Medical"] == "Essential"
+    assert by_cat["Education"] == "Essential"
+    assert by_cat["Shopping"] == "Discretionary"
+
+
+def test_upload_size_limits_and_content_validation(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "upload_sec.db"))
+    monkeypatch.setenv("MAX_UPLOAD_SIZE_MB", "1")
+    db.init_db()
+    client = TestClient(app)
+    headers, _ = _auth_headers(client, "uploadsec@example.com")
+
+    # Empty file rejected
+    r_empty = client.post(
+        "/transactions/upload",
+        files={"file": ("empty.csv", b"", "text/csv")},
+        headers=headers,
+    )
+    assert r_empty.status_code == 400
+
+    # Oversized file (> 1 MB) rejected with 413
+    oversized = b"Date,Description,Amount\n" + (b"2025-01-01,Test,-10\n" * 70000)
+    assert len(oversized) > 1024 * 1024
+    r_big = client.post(
+        "/transactions/upload",
+        files={"file": ("big.csv", oversized, "text/csv")},
+        headers=headers,
+    )
+    assert r_big.status_code == 413
+
+    # Fake PDF without %PDF- signature rejected
+    r_fake_pdf = client.post(
+        "/transactions/upload",
+        files={"file": ("fake.pdf", b"not a real pdf binary", "application/pdf")},
+        headers=headers,
+    )
+    assert r_fake_pdf.status_code == 400
+    assert "pdf" in r_fake_pdf.json()["detail"].lower()
+
+    # Fake .xlsx without OpenXML ZIP signature rejected
+    r_fake_xlsx = client.post(
+        "/transactions/upload",
+        files={
+            "file": (
+                "fake.xlsx",
+                b"plain text disguised as xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+        headers=headers,
+    )
+    assert r_fake_xlsx.status_code == 400
+
+    # Binary/PDF disguised as .csv rejected
+    r_fake_csv = client.post(
+        "/transactions/upload",
+        files={"file": ("disguised.csv", b"%PDF-1.4\nfake", "text/csv")},
+        headers=headers,
+    )
+    assert r_fake_csv.status_code == 400

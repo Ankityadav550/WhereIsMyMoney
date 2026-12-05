@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Server, Shield, Save } from 'lucide-react';
-import { getHealth, getImportHistory, getSettings, updateSettings } from '../services/api';
+import { getBudgets, getHealth, getImportHistory, getSettings, getTransactions, updateSettings } from '../services/api';
 import { useApiData } from '../hooks/useApiData';
 import { extractApiError, formatInr } from '../utils/format';
 import { useToast } from '../context/ToastContext';
@@ -10,6 +10,7 @@ import { ErrorBanner } from '../components/ErrorBanner';
 const ALL_CATEGORIES = [
   'Bills & Utilities',
   'Health',
+  'Medical',
   'Transport',
   'Groceries',
   'Rent',
@@ -25,6 +26,8 @@ export function SettingsPage({ refreshTick, onDataChanged }) {
   const { data: health } = useApiData(getHealth, [refreshTick]);
   const { data: settings, loading, error, refresh } = useApiData(getSettings, [refreshTick]);
   const { data: imports } = useApiData(getImportHistory, [refreshTick]);
+  const { data: txns } = useApiData(getTransactions, [refreshTick]);
+  const { data: budgets } = useApiData(getBudgets, [refreshTick]);
 
   const [defaultGoal, setDefaultGoal] = useState(3000);
   const [importMode, setImportMode] = useState('replace');
@@ -33,11 +36,24 @@ export function SettingsPage({ refreshTick, onDataChanged }) {
 
   useEffect(() => {
     if (settings) {
-      setDefaultGoal(Number(settings.default_savings_goal || 3000));
+      setDefaultGoal(Number(settings.default_savings_goal ?? 3000));
       setImportMode(settings.import_mode || 'replace');
       setEssentials(settings.essential_categories || []);
     }
   }, [settings]);
+
+  const availableCategories = useMemo(() => {
+    const merged = new Set([
+      ...ALL_CATEGORIES,
+      ...(txns || [])
+        .filter((t) => t.direction !== 'income')
+        .map((t) => t.category)
+        .filter(Boolean),
+      ...(budgets || []).map((b) => b.category).filter(Boolean),
+      ...essentials,
+    ]);
+    return Array.from(merged).sort();
+  }, [txns, budgets, essentials]);
 
   const toggleEssential = (cat) => {
     setEssentials((prev) =>
@@ -142,8 +158,8 @@ export function SettingsPage({ refreshTick, onDataChanged }) {
               Essential Categories (protected from aggressive savings cuts)
             </label>
             <div className="flex flex-wrap gap-2">
-              {ALL_CATEGORIES.map((cat) => {
-                const active = essentials.includes(cat);
+              {availableCategories.map((cat) => {
+                const active = essentials.some((c) => c.toLowerCase() === cat.toLowerCase());
                 return (
                   <button
                     key={cat}

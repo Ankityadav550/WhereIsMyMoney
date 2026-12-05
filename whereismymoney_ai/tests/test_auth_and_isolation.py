@@ -285,3 +285,95 @@ def test_safe_legacy_database_migration_preserves_data(tmp_path, monkeypatch):
     hdr = {"Authorization": f"Bearer {reg.json()['access_token']}"}
     assert client.get("/transactions", headers=hdr).json() == []
     assert client.get("/budgets", headers=hdr).json() == []
+
+
+def test_auth_rate_limiting_enforced(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "ratelimit.db"))
+    db.init_db()
+    client = TestClient(app)
+    _register(client, "Rate User", "rate@example.com")
+
+    # Exceed login limit (10 attempts per 60s window)
+    for _ in range(10):
+        resp = client.post("/auth/login", json={"email": "rate@example.com", "password": "WrongPassword@1"})
+        assert resp.status_code == 401
+    blocked = client.post("/auth/login", json={"email": "rate@example.com", "password": "WrongPassword@1"})
+    assert blocked.status_code == 429
+    assert int(blocked.headers.get("Retry-After", "0")) >= 1
+
+
+def test_production_demo_password_and_cors_restrictions(tmp_path, monkeypatch):
+    from backend import config, main as main_mod
+
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.delenv("DEMO_ACCOUNT_PASSWORD", raising=False)
+    with pytest.raises(RuntimeError):
+        config.get_demo_account_password()
+
+    # Legacy migration in production without DEMO_ACCOUNT_PASSWORD must NOT use DemoPass@123
+    legacy_db = tmp_path / "prod_legacy.db"
+    c = sqlite3.connect(legacy_db)
+    c.executescript(
+        """
+        CREATE TABLE transactions(id INTEGER PRIMARY KEY, date TEXT, description TEXT, merchant TEXT, amount REAL, direction TEXT, category TEXT);
+        INSERT INTO transactions(date, description, merchant, amount, direction, category)
+        VALUES('2025-01-01', 'Legacy Txn', 'Swiggy', 200.0, 'expense', '🛒 Groceries');
+        """
+    )
+    c.commit()
+    c.close()
+
+    monkeypatch.setattr(db, "DB_PATH", str(legacy_db))
+    db.init_db()
+    client = TestClient(app)
+    bad_demo_login = client.post(
+        "/auth/login",
+        json={"email": "demo@whereismymoney.local", "password": "DemoPass@123"},
+    )
+    assert bad_demo_login.status_code == 401
+
+    # Stored legacy emoji category normalized safely without deleting row
+    demo_user = db.get_user_by_email("demo@whereismymoney.local")
+    assert demo_user is not None
+    txns = db.get_transactions(demo_user["id"])
+    assert len(txns) == 1
+    assert txns[0]["category"] == "Groceries"
+
+    # Production CORS allows only explicitly configured origins and disables localhost regex
+    monkeypatch.setenv("CORS_ALLOWED_ORIGINS", "https://app.whereismymoney.example")
+    cors_opts = main_mod.get_cors_middleware_options()
+    assert cors_opts["allow_origins"] == ["https://app.whereismymoney.example"]
+    assert "allow_origin_regex" not in cors_opts
+
+
+def test_settings_key_allowlist_and_validation(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "settings_val.db"))
+    db.init_db()
+    client = TestClient(app)
+    reg = _register(client, "Settings User", "settings@example.com")
+    headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+    # Unknown top-level key rejected (422)
+    r_bad_top = client.put("/settings", json={"arbitrary_key": "evil"}, headers=headers)
+    assert r_bad_top.status_code == 422
+
+    # Unknown nested key in `extra` rejected (422)
+    r_bad_extra = client.put("/settings", json={"extra": {"secret_flag": True}}, headers=headers)
+    assert r_bad_extra.status_code == 422
+
+    # Valid allowlisted keys and emoji category normalization succeed
+    r_ok = client.put(
+        "/settings",
+        json={
+            "default_savings_goal": 4500,
+            "import_mode": "append",
+            "essential_categories": ["🛒 Groceries", "🏥 Medical", "Groceries"],
+            "currency_symbol": "₹",
+        },
+        headers=headers,
+    )
+    assert r_ok.status_code == 200
+    body = r_ok.json()
+    assert body["default_savings_goal"] == 4500.0
+    assert body["import_mode"] == "append"
+    assert body["essential_categories"] == ["Groceries", "Medical"]

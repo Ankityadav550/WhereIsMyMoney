@@ -52,7 +52,20 @@ export function InsightsPage({ refreshTick }) {
           <TableSkeleton />
         </div>
       )}
-      {!loading && !error && !cats.length && <EmptyState />}
+      {!loading && !error && data && !cats.length && (
+        <EmptyState
+          title={
+            data.period_meta?.anchor_date
+              ? 'No expenses in selected range'
+              : 'No transactions imported yet'
+          }
+          description={
+            data.period_meta?.anchor_date
+              ? `Statement data spans ${data.period_meta.dataset_min_date} to ${data.period_meta.dataset_max_date}, and no expense transactions match this period. Try selecting "All time" or adjusting your custom range.`
+              : 'Upload a Paytm Excel statement, CSV, Excel, or PDF statement from the sidebar to unlock real-time dashboards and AI investigations.'
+          }
+        />
+      )}
 
       {!loading && !error && cats.length > 0 && (
         <>

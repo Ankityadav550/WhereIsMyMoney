@@ -8,6 +8,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from backend.intelligence import normalize_category_name
+
 RULES: dict[str, list[str]] = {
     "Food & Dining": ["swiggy", "zomato", "restaurant", "cafe", "food", "pizza", "domino", "blinkit", "zepto", "instamart"],
     "Transport": ["uber", "ola", "metro", "petrol", "fuel", "rapido", "irctc", "fastag"],
@@ -456,8 +458,13 @@ def _parse_text_line(line: str) -> dict[str, str] | None:
 def parse_pdf_transactions(raw: bytes) -> tuple[pd.DataFrame, str]:
     import pdfplumber
 
+    if not raw.lstrip().startswith(b"%PDF-"):
+        raise ValueError("Invalid PDF file content: missing PDF header signature.")
+
     try:
         with pdfplumber.open(BytesIO(raw)) as pdf:
+            if len(pdf.pages) > 100:
+                raise ValueError("PDF exceeds the 100-page upload limit.")
             table_df = _extract_pdf_tables(pdf)
             if not table_df.empty:
                 return table_df, "PDF (Table)"
@@ -497,23 +504,47 @@ def _read_csv_with_header_detection(raw: bytes) -> pd.DataFrame:
     return extracted
 
 
+def validate_statement_content(raw: bytes, filename: str) -> str:
+    """Validate file extension and inspect magic bytes/payload integrity before parsing."""
+    if not raw:
+        raise ValueError("Uploaded file is empty.")
+    name = (filename or "").lower().strip()
+    if name.endswith(".csv"):
+        if raw.startswith(b"%PDF-") or raw[:4] == b"PK\x03\x04" or b"\x00" in raw[:8192]:
+            raise ValueError("Invalid CSV file content: binary or non-CSV signature detected.")
+        return "csv"
+    if name.endswith(".xlsx"):
+        if raw[:4] != b"PK\x03\x04":
+            raise ValueError("Invalid .xlsx file content: expected OpenXML ZIP signature.")
+        return "excel"
+    if name.endswith(".xls"):
+        is_ole2 = raw[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+        is_zip = raw[:4] == b"PK\x03\x04"
+        if not (is_ole2 or is_zip):
+            raise ValueError("Invalid .xls file content: unrecognized Excel binary header.")
+        return "excel"
+    if name.endswith(".pdf"):
+        if not raw.lstrip().startswith(b"%PDF-"):
+            raise ValueError("Invalid PDF file content: missing PDF header signature.")
+        return "pdf"
+    raise ValueError("Upload a CSV, Excel (.xlsx/.xls), or PDF file.")
+
+
 def load_statement_file(
     raw: bytes, filename: str, sheet_name: str | None = None
 ) -> tuple[pd.DataFrame, str, list[str], str | None]:
-    name = (filename or "").lower()
-    if name.endswith(".csv"):
+    kind = validate_statement_content(raw, filename)
+    if kind == "csv":
         try:
             df = _read_csv_with_header_detection(raw)
         except Exception as exc:
             raise ValueError(f"Could not read CSV file: {exc}") from exc
         return df, "CSV", [], None
-    if name.endswith((".xlsx", ".xls")):
+    if kind == "excel":
         df, sheets, selected_sheet = _read_excel_workbook(raw, sheet_name=sheet_name)
         return df, "Excel", sheets, selected_sheet
-    if name.endswith(".pdf"):
-        df, pdf_kind = parse_pdf_transactions(raw)
-        return df, pdf_kind, [], None
-    raise ValueError("Upload a CSV, Excel (.xlsx/.xls), or PDF file.")
+    df, pdf_kind = parse_pdf_transactions(raw)
+    return df, pdf_kind, [], None
 
 
 def _preview_rows(df: pd.DataFrame, limit: int = 5) -> list[dict[str, str]]:
@@ -705,8 +736,11 @@ def normalize_transactions_with_report(
         .replace("", "Unknown")
     )
     if cc:
-        given = work.loc[out.index, cc].fillna("").astype(str).str.lstrip("#").str.strip()
-        out["category"] = [v if v else categorize(d) for v, d in zip(given, out["description"])]
+        given = work.loc[out.index, cc].fillna("").astype(str).tolist()
+        out["category"] = [
+            normalize_category_name(v) if any(ch.isalnum() for ch in v) else categorize(d)
+            for v, d in zip(given, out["description"])
+        ]
     else:
         out["category"] = out["description"].apply(categorize)
 

@@ -169,9 +169,14 @@ def put_app_settings(
         updates["import_mode"] = req.import_mode
     if req.essential_categories is not None:
         updates["essential_categories"] = req.essential_categories
+    if req.currency_symbol is not None:
+        updates["currency_symbol"] = req.currency_symbol
     if req.extra:
         updates.update(req.extra)
-    s = db.update_settings(updates, uid)
+    try:
+        s = db.update_settings(updates, uid)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     s["groq_configured"] = config.has_groq_api_key()
     s["groq_model"] = config.get_groq_model()
     return s

@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 import secrets
 from typing import Any
 
-from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Response, status
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response, status
 
 from backend import config, database as db, security
 from backend.deps import get_current_user
@@ -80,13 +80,26 @@ def _issue_session_cookies_and_tokens(
     }
 
 
+def _enforce_auth_limit(request: Request, action: str, max_requests: int, window_seconds: int = 60) -> None:
+    client_ip = request.client.host if request.client else "unknown"
+    try:
+        security.enforce_rate_limit(f"{action}:{client_ip}", max_requests=max_requests, window_seconds=window_seconds)
+    except security.RateLimitExceeded as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(exc),
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from exc
+
+
 def _clear_auth_cookies(response: Response) -> None:
     response.delete_cookie(key=REFRESH_COOKIE_NAME, path="/auth")
     response.delete_cookie(key=CSRF_COOKIE_NAME, path="/")
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
-def register(req: RegisterRequest, response: Response) -> dict[str, Any]:
+def register(req: RegisterRequest, request: Request, response: Response) -> dict[str, Any]:
+    _enforce_auth_limit(request, "register", max_requests=5, window_seconds=60)
     try:
         email = security.validate_email_format(req.email)
         if req.password != req.confirm_password:
@@ -109,7 +122,8 @@ def register(req: RegisterRequest, response: Response) -> dict[str, Any]:
 
 
 @router.post("/login")
-def login(req: LoginRequest, response: Response) -> dict[str, Any]:
+def login(req: LoginRequest, request: Request, response: Response) -> dict[str, Any]:
+    _enforce_auth_limit(request, "login", max_requests=10, window_seconds=60)
     email = (req.email or "").strip().lower()
     user_with_hash = db.get_user_by_email(email, include_hash=True)
     if not user_with_hash or not security.verify_password(
@@ -248,7 +262,8 @@ def change_password(
 
 
 @router.post("/forgot-password")
-def forgot_password(req: ForgotPasswordRequest) -> dict[str, Any]:
+def forgot_password(req: ForgotPasswordRequest, request: Request) -> dict[str, Any]:
+    _enforce_auth_limit(request, "forgot_password", max_requests=5, window_seconds=60)
     try:
         email = security.validate_email_format(req.email)
     except ValueError as exc:
@@ -285,7 +300,8 @@ def forgot_password(req: ForgotPasswordRequest) -> dict[str, Any]:
 
 
 @router.post("/reset-password")
-def reset_password(req: ResetPasswordRequest) -> dict[str, str]:
+def reset_password(req: ResetPasswordRequest, request: Request) -> dict[str, str]:
+    _enforce_auth_limit(request, "reset_password", max_requests=10, window_seconds=60)
     if req.new_password != req.confirm_password:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

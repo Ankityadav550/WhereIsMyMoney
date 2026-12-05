@@ -152,7 +152,7 @@ export function Layout({ refreshTick, onDataChanged }) {
       </nav>
 
       <div className="mt-6 border-t border-border pt-4">
-        <SidebarUploader onImported={onDataChanged} />
+        <SidebarUploader refreshTick={refreshTick} onImported={onDataChanged} />
       </div>
 
       <div className="mt-5 border-t border-border pt-4">
@@ -191,7 +191,7 @@ export function Layout({ refreshTick, onDataChanged }) {
       {mobileOpen && (
         <div className="fixed inset-0 z-40 flex lg:hidden">
           <div
-            className="fixed inset-0 bg-black/60 backdrop-blur-xs"
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm"
             onClick={() => setMobileOpen(false)}
           />
           <aside className="relative z-50 w-72 border-r border-border bg-surface">
